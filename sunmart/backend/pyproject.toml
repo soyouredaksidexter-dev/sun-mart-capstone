@@ -1,0 +1,17 @@
+[project]
+name = "sunmart-backend"
+version = "0.1.0"
+description = "Sun Mart - POS dan Manajemen Inventaris (prototipe)"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+# Deploy ke Vercel: lokasi objek FastAPI (Root Directory proyek Vercel = backend)
+[tool.vercel]
+entrypoint = "app.main:app"
