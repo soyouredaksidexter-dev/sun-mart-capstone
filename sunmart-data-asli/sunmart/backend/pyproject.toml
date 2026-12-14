@@ -3,6 +3,19 @@ name = "sunmart-backend"
 version = "0.1.0"
 description = "Sun Mart - POS dan Manajemen Inventaris (prototipe)"
 requires-python = ">=3.12"
+# Vercel memasang library dari daftar ini (bukan dari requirements.txt).
+dependencies = [
+    "fastapi>=0.115,<1",
+    "sqlalchemy>=2.0,<2.1",
+    "alembic>=1.13",
+    "psycopg[binary]>=3.2",
+    "pydantic>=2.7,<3",
+    "pydantic-settings>=2.3",
+    "python-jose[cryptography]>=3.3",
+    "passlib[bcrypt]>=1.7.4",
+    "bcrypt==4.0.1",
+    "python-multipart>=0.0.9",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
