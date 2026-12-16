@@ -7,7 +7,7 @@ from sqlalchemy import text
 from app.config import get_settings
 from app.db import engine
 from app.errors import register_error_handlers
-from app.routers import auth, imports, inventory, movements, reports, sales
+from app.routers import auth, imports, inventory, ml, movements, reports, sales
 
 settings = get_settings()
 
@@ -39,6 +39,6 @@ def health() -> dict[str, str]:
 
 
 for r in (auth.router, inventory.router, sales.router, movements.router, reports.router,
-          imports.router):
+          imports.router, ml.router):
     api.include_router(r)
 app.include_router(api)
