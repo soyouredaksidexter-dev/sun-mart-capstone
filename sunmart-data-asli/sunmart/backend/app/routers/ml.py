@@ -8,6 +8,9 @@ Konsep tanggal (semua WIB):
 - forecast_start= origin_date + 1 (besok), forecast_end = origin_date + horizon (default 7).
 - last_transaction_date = tanggal penjualan terakhir yang tercatat (data IPOS berakhir 30 Nov 2026).
 
+Akses: header `X-API-Key: <ML_API_KEY>` (service AE, tanpa login) atau token login
+pengelola stok/pemilik.
+
 Respons dibagi per halaman (page/size) agar tidak melewati batas ukuran respons Vercel (4,5 MB).
 """
 
@@ -19,7 +22,7 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel
 from sqlalchemy import func, select
 
-from app.deps import DB, HistoryViewer
+from app.deps import DB, MLAccess
 from app.errors import DomainError
 from app.models import Product, Sale, SaleItem, SaleStatus
 from app.services.views import WIB, wib_range
@@ -111,13 +114,13 @@ Horizon = Annotated[int, Query(ge=1, le=60, description="Jumlah hari prediksi ke
 
 
 @router.get("/window", response_model=Window, summary="Hitung rentang tanggal data & prediksi")
-def window(db: DB, _: HistoryViewer, origin_date: Origin = None, days: Days = 56,
+def window(db: DB, _: MLAccess, origin_date: Origin = None, days: Days = 56,
            horizon: Horizon = 7) -> Window:
     return make_window(db, origin_date, days, horizon)
 
 
 @router.get("/products", response_model=ProductsOut, summary="Semua produk aktif (data master untuk model)")
-def products(db: DB, _: HistoryViewer) -> ProductsOut:
+def products(db: DB, _: MLAccess) -> ProductsOut:
     rows = db.scalars(select(Product).where(Product.is_active.is_(True)).order_by(Product.id)).all()
     return ProductsOut(
         items=[ProductRow(product_id=p.id, sku=p.sku, name=p.name, category=p.category, price=p.price,
@@ -129,7 +132,7 @@ def products(db: DB, _: HistoryViewer) -> ProductsOut:
 @router.get("/sales", response_model=SalesOut, summary="Transaksi penjualan dalam jendela origin - N hari")
 def sales(
     db: DB,
-    _: HistoryViewer,
+    _: MLAccess,
     origin_date: Origin = None,
     days: Days = 56,
     horizon: Horizon = 7,

@@ -4,18 +4,22 @@ RBAC dijaga di backend: endpoint yang tidak diizinkan mengembalikan 403,
 bukan sekadar disembunyikan dari menu.
 """
 
+import secrets
 from collections.abc import Callable
 from typing import Annotated
 
 from fastapi import Depends, HTTPException
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.db import get_db
 from app.models import Role, User
 from app.security import decode_access_token
 
 _bearer = HTTPBearer(auto_error=False)
+_api_key = APIKeyHeader(name="X-API-Key", auto_error=False,
+                        description="Kunci service AE (nilai ML_API_KEY). Dipakai hanya untuk /api/ml/*.")
 
 DB = Annotated[Session, Depends(get_db)]
 
@@ -51,3 +55,24 @@ StockManager = Annotated[User, Depends(require(Role.pengelola_stok))]
 Cashier = Annotated[User, Depends(require(Role.kasir))]
 StockViewer = Annotated[User, Depends(require(Role.kasir, Role.pengelola_stok, Role.pemilik))]
 HistoryViewer = Annotated[User, Depends(require(Role.pengelola_stok, Role.pemilik))]
+
+
+def ml_access(
+    db: DB,
+    key: Annotated[str | None, Depends(_api_key)],
+    cred: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+) -> str:
+    """Akses route /api/ml/*: header X-API-Key (service AE, tanpa login) ATAU token login
+    pengelola stok/pemilik (dipakai web dan Swagger)."""
+    if key is not None:
+        expected = get_settings().ml_api_key
+        if expected and secrets.compare_digest(key.encode(), expected.encode()):
+            return "ae-service"
+        raise HTTPException(401, "X-API-Key tidak valid.")
+    user = current_user(db, cred)
+    if user.role not in (Role.pengelola_stok, Role.pemilik):
+        raise HTTPException(403, "Peran Anda tidak memiliki akses untuk aksi ini.")
+    return user.username
+
+
+MLAccess = Annotated[str, Depends(ml_access)]

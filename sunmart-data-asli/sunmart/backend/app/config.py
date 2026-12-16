@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     jwt_secret: str = "ganti-dengan-secret-acak"
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 480
+    # Kunci rahasia untuk service AE yang memanggil /api/ml/* tanpa login.
+    # Kosong = akses lewat X-API-Key dimatikan (hanya token login yang berlaku).
+    ml_api_key: str = ""
 
     # ASUMSI TIM (bisa diubah)
     allow_negative_stock: bool = True  # penjualan yang membuat stok minus tetap diproses
