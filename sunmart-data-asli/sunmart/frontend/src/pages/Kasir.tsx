@@ -98,7 +98,7 @@ export function Kasir() {
                       <div className="mono" style={{ fontSize: 12, color: "var(--mu)" }}>{p.sku}</div>
                       <b>{p.name}</b>
                     </div>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <div className="pc-foot">
                       <span className="mono" style={{ fontWeight: 600, color: "var(--gt)" }}>{rp(p.price)}</span>
                       <button className="add" aria-label={`Tambah ${p.name}`} disabled={pay.isPending}
                         onClick={() => change(p, 1)}>+</button>

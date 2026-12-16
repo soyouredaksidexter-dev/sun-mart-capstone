@@ -73,11 +73,11 @@ export function Riwayat() {
                 <tr key={m.id}>
                   <td className="mono" style={{ whiteSpace: "nowrap" }}>{wib(m.created_at)}</td>
                   <td><Chip tone={TONE[m.type]}>{TYPE_LABEL[m.type]}</Chip></td>
-                  <td>{m.product_name}</td>
+                  <td style={{ minWidth: 200 }}>{m.product_name}</td>
                   <td className="r mono">{m.quantity_change > 0 ? "+" : ""}{m.quantity_change}</td>
                   <td className="r mono" style={m.stock_after < 0 ? { color: "var(--rf)", fontWeight: 600 } : undefined}>{m.stock_after}</td>
                   <td>{m.user}</td>
-                  <td>{m.note}</td>
+                  <td style={{ minWidth: 220, maxWidth: 320 }} className="sub">{m.note}</td>
                 </tr>
               ))}
               {!q.data!.items.length && <tr><td colSpan={7}>Tidak ada riwayat untuk filter ini.</td></tr>}
