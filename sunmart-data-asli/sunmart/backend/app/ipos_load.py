@@ -59,6 +59,12 @@ ALL_TABLES = ("stock_adjustments, stock_opname_items, stock_opnames, goods_recei
               "goods_receipts, sale_items, sales, stock_movements, products, users")
 
 
+# Kode item IPOS berupa angka 8-14 digit = barcode kemasan (UPC/EAN); kode huruf = barang tanpa barcode.
+BACKFILL_BARCODE = (
+    "UPDATE products SET barcode = sku WHERE barcode IS NULL AND sku ~ '^[0-9]{8,14}$'"
+)
+
+
 def load(reset: bool = False, data_dir: Path = DATA_DIR) -> None:
     missing = [t for t, _ in TABLES if not (data_dir / f"{t}.csv.gz").exists()]
     if missing:
@@ -91,6 +97,7 @@ def load(reset: bool = False, data_dir: Path = DATA_DIR) -> None:
                 f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), "
                 f"COALESCE((SELECT max(id) FROM {table}), 1))"
             )
+        cur.execute(BACKFILL_BARCODE)
         raw.commit()
         cur.execute("ANALYZE")
         raw.commit()

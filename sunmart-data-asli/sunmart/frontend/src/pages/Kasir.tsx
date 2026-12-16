@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { Bubble, CategoryPicker, Chip, ErrorBox, Head, Loading, useDebounced, useToast } from "../components/ui";
+import { Bubble, CategoryPicker, Chip, ErrorBox, Head, Icon, Loading, useDebounced, useToast } from "../components/ui";
 import { ApiError, api, qs } from "../lib/api";
 import { newKey, rp } from "../lib/format";
 import type { Page, SaleOut, StockItem } from "../lib/types";
@@ -39,6 +39,28 @@ export function Kasir() {
       return n;
     });
   };
+  // Alat scan barcode bekerja seperti keyboard: mengetik kode lalu menekan Enter.
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [scanning, setScanning] = useState(false);
+  const scan = async (raw: string) => {
+    const code = raw.trim();
+    if (!code || scanning) return;
+    setScanning(true);
+    try {
+      const p = await api<StockItem>(`/stock/barcode/${encodeURIComponent(code)}`);
+      change(p, 1);
+      setQ("");
+      toast(`${p.name} masuk keranjang.`);
+    } catch (e) {
+      // Bukan barcode terdaftar: biarkan teks tetap menjadi kata kunci pencarian biasa.
+      if (e instanceof ApiError && e.status === 404) toast(`${e.message} Cari dengan nama produk.`, "err");
+      else toast(e instanceof Error ? e.message : "Gagal membaca barcode.", "err");
+    } finally {
+      setScanning(false);
+      searchRef.current?.focus();
+    }
+  };
+
   const lines = Object.values(cart);
   const total = lines.reduce((a, l) => a + l.qty * Number(l.p.price), 0);
   const count = lines.reduce((a, l) => a + l.qty, 0);
@@ -84,8 +106,15 @@ export function Kasir() {
       <Head title="Kasir" sub="Pilih produk, lalu bayar. Stok berkurang setelah transaksi berhasil." />
       <div className="pos" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 340px", gap: 24, alignItems: "start" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          <input className="in" placeholder="Cari nama produk atau kode/barcode" aria-label="Cari produk"
-            style={{ borderRadius: 999 }} value={q} onChange={(e) => setQ(e.target.value)} />
+          <div style={{ position: "relative" }}>
+            <span style={{ position: "absolute", left: 16, top: "50%", transform: "translateY(-50%)", color: "var(--mu)", display: "flex" }}>
+              <Icon name="scan" size={20} />
+            </span>
+            <input className="in" ref={searchRef} autoFocus aria-label="Cari produk atau scan barcode"
+              placeholder="Scan barcode, atau ketik nama produk" style={{ borderRadius: 999, paddingLeft: 46 }}
+              value={q} onChange={(e) => setQ(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); scan(q); } }} />
+          </div>
           <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
             <CategoryPicker cats={cats.data ?? []} value={cat} onChange={setCat} />
             {stock.data && (
@@ -107,7 +136,7 @@ export function Kasir() {
                       <Chip tone={tone}>{p.current_stock < 0 ? `Minus ${p.current_stock}` : `${p.current_stock} pcs`}</Chip>
                     </div>
                     <div>
-                      <div className="mono" style={{ fontSize: 12, color: "var(--mu)" }}>{p.sku}</div>
+                      <div className="mono" style={{ fontSize: 12, color: "var(--mu)" }}>{p.barcode ?? p.sku}</div>
                       <b>{p.name}</b>
                     </div>
                     <div className="pc-foot">

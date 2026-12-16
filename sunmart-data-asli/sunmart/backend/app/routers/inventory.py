@@ -34,7 +34,7 @@ Size = Annotated[int, Query(ge=1, le=500, description="Jumlah per halaman")]
 def _search(stmt: Select[tuple[Product]], q: str | None, category: str | None) -> Select[tuple[Product]]:
     if q:
         like = f"%{q.strip()}%"
-        stmt = stmt.where(or_(Product.name.ilike(like), Product.sku.ilike(like)))
+        stmt = stmt.where(or_(Product.name.ilike(like), Product.sku.ilike(like), Product.barcode.ilike(like)))
     if category:
         stmt = stmt.where(Product.category == category)
     return stmt
@@ -59,7 +59,7 @@ def list_products(
 @router.post("/products", response_model=ProductOut, status_code=201, summary="Tambah produk")
 def create_product(body: ProductIn, db: DB, user: StockManager) -> ProductOut:
     p = svc.create_product(
-        db, user, sku=body.sku, name=body.name, category=body.category, price=body.price,
+        db, user, sku=body.sku, barcode=body.barcode, name=body.name, category=body.category, price=body.price,
         min_stock=body.min_stock, initial_stock=body.initial_stock,
     )
     return ProductOut.model_validate(p)
@@ -70,7 +70,10 @@ def update_product(product_id: int, body: ProductPatch, db: DB, _: StockManager)
     p = db.get(Product, product_id)
     if p is None:
         raise NotFound("Produk tidak ditemukan.")
-    for k, v in body.model_dump(exclude_unset=True).items():
+    data = body.model_dump(exclude_unset=True)
+    if data.get("barcode"):
+        svc.check_barcode_free(db, data["barcode"], except_id=p.id)
+    for k, v in data.items():
         if v is None:
             raise Conflict(f"Kolom {k} tidak boleh dikosongkan.")
         setattr(p, k, v)
@@ -98,6 +101,18 @@ def current_stock(
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     rows = db.scalars(stmt.order_by(Product.name).offset((page - 1) * size).limit(size)).all()
     return Page(items=[stock_out(p) for p in rows], total=total, page=page, size=size)
+
+
+@router.get("/stock/barcode/{code}", response_model=StockOut, summary="Cari produk lewat scan barcode")
+def by_barcode(code: str, db: DB, _: StockViewer) -> StockOut:
+    """Dipakai kasir & form produk: hasil scan dicocokkan persis ke barcode, lalu ke kode produk."""
+    code = code.strip()
+    p = db.scalar(select(Product).where(Product.barcode == code)) or db.scalar(
+        select(Product).where(Product.sku == code)
+    )
+    if p is None:
+        raise NotFound(f"Barcode {code} belum terdaftar.")
+    return stock_out(p)
 
 
 @router.get("/categories", response_model=list[str], summary="Daftar kategori produk aktif")

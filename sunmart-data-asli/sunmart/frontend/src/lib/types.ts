@@ -20,6 +20,7 @@ export interface Page<T> {
 export interface Product {
   id: number;
   sku: string;
+  barcode: string | null;
   name: string;
   category: string;
   price: string;

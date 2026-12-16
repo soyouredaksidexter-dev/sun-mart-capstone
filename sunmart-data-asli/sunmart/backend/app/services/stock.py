@@ -103,12 +103,15 @@ def create_product(
     min_stock: int,
     initial_stock: int = 0,
     sku: str | None = None,
+    barcode: str | None = None,
     at: datetime | None = None,
 ) -> Product:
     at = _now(at)
+    check_barcode_free(db, barcode)
+    sku = sku or barcode  # seperti data IPOS: kode produk = barcode bila tidak diisi
     with _tx(db):
         p = Product(
-            sku=sku or f"TMP-{datetime.now(UTC).timestamp()}", name=name, category=category,
+            sku=sku or f"TMP-{datetime.now(UTC).timestamp()}", barcode=barcode, name=name, category=category,
             price=price, min_stock=min_stock, current_stock=0, is_active=True,
         )
         db.add(p)
@@ -121,6 +124,15 @@ def create_product(
         if initial_stock:
             _move(db, p, MovementType.INITIAL, initial_stock, user, at, "product", p.id, "Stok awal")
     return p
+
+
+def check_barcode_free(db: Session, barcode: str | None, except_id: int | None = None) -> None:
+    """Satu barcode hanya untuk satu produk; pesan menyebut produk yang sudah memakainya."""
+    if not barcode:
+        return
+    other = db.scalar(select(Product).where(Product.barcode == barcode))
+    if other is not None and other.id != except_id:
+        raise Conflict(f"Barcode {barcode} sudah dipakai produk {other.name}.")
 
 
 # ---------------------------------------------------------------- penjualan

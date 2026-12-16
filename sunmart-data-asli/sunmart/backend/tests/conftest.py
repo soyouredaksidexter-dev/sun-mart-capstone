@@ -76,7 +76,8 @@ def make_product(client: TestClient, tokens: dict[str, dict[str, str]]):  # noqa
         n = next(_counter)
         r = client.post(
             "/api/products",
-            json={"sku": f"TEST-{uuid.uuid4().hex[:8]}", "name": f"Produk Tes {n}",
+            json={"sku": f"TEST-{uuid.uuid4().hex[:8]}", "barcode": f"99{uuid.uuid4().int % 10**11:011d}",
+                  "name": f"Produk Tes {n}",
                   "category": "Tes", "price": price, "min_stock": min_stock,
                   "initial_stock": stock},
             headers=tokens["stok"],

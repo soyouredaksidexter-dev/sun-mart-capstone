@@ -1,37 +1,77 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ErrorBox, Head, Icon, Loading, Pager, useDebounced, useToast } from "../components/ui";
-import { api, qs } from "../lib/api";
+import { ApiError, api, qs } from "../lib/api";
 import { rp } from "../lib/format";
-import type { Page, Product } from "../lib/types";
+import type { Page, Product, StockItem } from "../lib/types";
 
-const EMPTY = { name: "", category: "Sembako", price: "", initial_stock: "0", min_stock: "10" };
+const EMPTY = { barcode: "", name: "", category: "Sembako", price: "", initial_stock: "0", min_stock: "10" };
+const BARCODE = /^[0-9A-Za-z-]{4,32}$/;
+
+/** Cek hasil scan: kosong = belum ada produk dengan barcode ini; selain itu = nama produk pemakainya. */
+async function whoUses(code: string): Promise<string | null> {
+  try {
+    const p = await api<StockItem>(`/stock/barcode/${encodeURIComponent(code)}`);
+    return p.name; // cocok ke barcode atau kode produk: keduanya tidak boleh dipakai dua kali
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return null;
+    throw e;
+  }
+}
 
 export function Produk() {
   const qc = useQueryClient();
   const toast = useToast();
   const [f, setF] = useState(EMPTY);
+  const [scanMsg, setScanMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
+  const [onlyNoBarcode, setOnlyNoBarcode] = useState(false);
   const dq = useDebounced(q);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const barcodeRef = useRef<HTMLInputElement>(null);
   const list = useQuery({
     queryKey: ["products", dq, page],
     queryFn: () => api<Page<Product>>(`/products${qs({ q: dq, page, size: 50 })}`),
     placeholderData: keepPreviousData,
   });
 
+  const checked = useRef("");
+  const checkBarcode = async () => {
+    const code = f.barcode.trim();
+    if (!code || checked.current === code) return; // Enter lalu pindah kolom: cukup sekali cek
+    checked.current = code;
+    if (!BARCODE.test(code)) {
+      setScanMsg({ ok: false, text: "Barcode hanya boleh angka/huruf, 4 sampai 32 karakter." });
+      return;
+    }
+    try {
+      const owner = await whoUses(code);
+      if (owner) setScanMsg({ ok: false, text: `Barcode ini sudah dipakai produk ${owner}.` });
+      else {
+        setScanMsg({ ok: true, text: "Barcode belum terdaftar. Lanjutkan isi data produk." });
+        nameRef.current?.focus();
+      }
+    } catch (e) {
+      setScanMsg({ ok: false, text: e instanceof Error ? e.message : "Gagal mengecek barcode." });
+    }
+  };
+
   const save = useMutation({
     mutationFn: () =>
       api<Product>("/products", {
         body: {
-          name: f.name, category: f.category, price: Number(f.price),
+          barcode: f.barcode.trim(), name: f.name, category: f.category, price: Number(f.price),
           initial_stock: Number(f.initial_stock), min_stock: Number(f.min_stock),
         },
       }),
     onSuccess: (p) => {
       setF(EMPTY);
-      toast(`Produk ${p.name} ditambahkan (${p.sku}).`);
+      setScanMsg(null);
+      checked.current = "";
+      toast(`Produk ${p.name} ditambahkan (barcode ${p.barcode}).`);
       qc.invalidateQueries();
+      barcodeRef.current?.focus();
     },
     onError: (e) => toast(e.message, "err"),
   });
@@ -41,47 +81,108 @@ export function Produk() {
     onChange: (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value }),
   });
 
+  const rows = (list.data?.items ?? []).filter((p) => !onlyNoBarcode || !p.barcode);
+
   return (
     <>
-      <Head title="Data produk" sub="Nama, kategori, harga, stok awal, dan batas stok minimum." />
+      <Head title="Data produk" sub="Scan barcode kemasan, lalu isi nama, kategori, harga, stok awal, dan batas stok minimum." />
       <div className="card">
         <h2 style={{ fontSize: 18, marginBottom: 14 }}>Tambah produk</h2>
         <form
           onSubmit={(e: FormEvent) => { e.preventDefault(); save.mutate(); }}
           style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 14, alignItems: "end" }}
         >
-          <div><label htmlFor="a1">Nama produk</label><input className="in" id="a1" required {...field("name")} /></div>
+          <div style={{ gridColumn: "1 / -1" }}>
+            <label htmlFor="a0">Barcode (UPC/EAN)</label>
+            <div style={{ position: "relative" }}>
+              <span style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)", color: "var(--mu)", display: "flex" }}>
+                <Icon name="scan" size={20} />
+              </span>
+              <input className="in mono" id="a0" ref={barcodeRef} required autoFocus pattern="[0-9A-Za-z\-]{4,32}"
+                title="Barcode 4 sampai 32 karakter angka/huruf" placeholder="Arahkan alat scan ke barcode kemasan"
+                style={{ paddingLeft: 44 }} autoComplete="off" value={f.barcode}
+                onChange={(e) => { setF({ ...f, barcode: e.target.value }); setScanMsg(null); }}
+                // Alat scan mengetik kode lalu menekan Enter: cek barcode, jangan langsung kirim form.
+                onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => { if (e.key === "Enter") { e.preventDefault(); checkBarcode(); } }}
+                onBlur={checkBarcode} />
+            </div>
+            <div className="sub" style={{ fontSize: 13, marginTop: 6, color: scanMsg ? (scanMsg.ok ? "var(--gt)" : "var(--rf)") : undefined }}>
+              {scanMsg?.text ?? "Klik kolom ini lalu scan. Tanpa alat scan, ketik angka di bawah garis barcode."}
+            </div>
+          </div>
+          <div><label htmlFor="a1">Nama produk</label><input className="in" id="a1" ref={nameRef} required {...field("name")} /></div>
           <div><label htmlFor="a2">Kategori</label><input className="in" id="a2" required {...field("category")} /></div>
           <div><label htmlFor="a3">Harga (Rp)</label><input className="in" id="a3" type="number" min={1} required {...field("price")} /></div>
           <div><label htmlFor="a4">Stok awal</label><input className="in" id="a4" type="number" min={0} required {...field("initial_stock")} /></div>
           <div><label htmlFor="a5">Stok minimum</label><input className="in" id="a5" type="number" min={0} required {...field("min_stock")} /></div>
-          <button className="btn p" type="submit" disabled={save.isPending}>
+          <button className="btn p" type="submit" disabled={save.isPending || (scanMsg !== null && !scanMsg.ok)}>
             <Icon name="plus" size={18} />{save.isPending ? "Menyimpan..." : "Simpan produk"}
           </button>
         </form>
       </div>
-      <input className="in" placeholder="Cari nama produk atau kode" aria-label="Cari produk" value={q}
-        onChange={(e) => { setQ(e.target.value); setPage(1); }} />
+      <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+        <input className="in" style={{ flex: 1, minWidth: 220 }} placeholder="Cari nama produk, kode, atau barcode"
+          aria-label="Cari produk" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
+        <label style={{ display: "flex", gap: 8, alignItems: "center", margin: 0, fontWeight: 500 }}>
+          <input type="checkbox" checked={onlyNoBarcode} onChange={(e) => setOnlyNoBarcode(e.target.checked)} />
+          Hanya yang belum punya barcode (di halaman ini)
+        </label>
+      </div>
       <div className="card" style={{ padding: 0 }}>
         {list.isLoading ? <div style={{ padding: 24 }}><Loading what="produk" /></div>
           : list.isError ? <div style={{ padding: 24 }}><ErrorBox error={list.error} /></div> : (
           <table>
-            <thead><tr><th>PRODUK</th><th>KATEGORI</th><th className="r">HARGA</th><th className="r">STOK</th><th className="r">STOK MIN</th></tr></thead>
+            <thead><tr><th>PRODUK</th><th>BARCODE</th><th>KATEGORI</th><th className="r">HARGA</th><th className="r">STOK</th><th className="r">STOK MIN</th></tr></thead>
             <tbody>
-              {list.data!.items.map((p) => (
+              {rows.map((p) => (
                 <tr key={p.id}>
-                  <td><b>{p.name}</b><div className="mono" style={{ fontSize: 12, color: "var(--mu)" }}>{p.sku}</div></td>
+                  <td><b>{p.name}</b><div className="mono" style={{ fontSize: 12, color: "var(--mu)" }}>Kode {p.sku}</div></td>
+                  <td><BarcodeCell p={p} /></td>
                   <td>{p.category}</td>
                   <td className="r mono">{rp(p.price)}</td>
                   <td className="r mono">{p.current_stock}</td>
                   <td className="r mono">{p.min_stock}</td>
                 </tr>
               ))}
+              {!rows.length && <tr><td colSpan={6} className="sub">Tidak ada produk.</td></tr>}
             </tbody>
           </table>
         )}
       </div>
       {list.data && <Pager page={page} size={50} total={list.data.total} onPage={setPage} />}
     </>
+  );
+}
+
+/** Barcode di tabel; produk lama tanpa barcode bisa langsung di-scan dan disimpan di sini. */
+function BarcodeCell({ p }: { p: Product }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [editing, setEditing] = useState(false);
+  const [code, setCode] = useState(p.barcode ?? "");
+  const save = useMutation({
+    mutationFn: () => api<Product>(`/products/${p.id}`, { method: "PATCH", body: { barcode: code.trim() } }),
+    onSuccess: (r) => { setEditing(false); toast(`Barcode ${r.barcode} disimpan untuk ${r.name}.`); qc.invalidateQueries(); },
+    onError: (e) => toast(e.message, "err"),
+  });
+
+  if (!editing)
+    return p.barcode ? (
+      <span className="mono" style={{ cursor: "pointer" }} title="Klik untuk mengganti barcode"
+        onClick={() => { setCode(p.barcode ?? ""); setEditing(true); }}>{p.barcode}</span>
+    ) : (
+      <button className="btn" style={{ minHeight: 34, padding: "0 12px", fontSize: 13 }} onClick={() => setEditing(true)}>
+        <Icon name="scan" size={16} />Isi barcode
+      </button>
+    );
+
+  return (
+    <form style={{ display: "flex", gap: 6 }} onSubmit={(e) => { e.preventDefault(); if (BARCODE.test(code.trim())) save.mutate(); else toast("Barcode tidak valid.", "err"); }}>
+      <input className="in mono" autoFocus style={{ minHeight: 34, width: 160, fontSize: 13 }} placeholder="Scan di sini"
+        aria-label={`Barcode ${p.name}`} value={code} onChange={(e) => setCode(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Escape") setEditing(false); }} />
+      <button className="btn p" style={{ minHeight: 34, padding: "0 10px", fontSize: 13 }} disabled={save.isPending}>Simpan</button>
+      <button type="button" className="btn" style={{ minHeight: 34, padding: "0 10px", fontSize: 13 }} onClick={() => setEditing(false)}>Batal</button>
+    </form>
   );
 }

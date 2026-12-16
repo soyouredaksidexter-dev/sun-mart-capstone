@@ -44,6 +44,7 @@ class Window(BaseModel):
 class ProductRow(BaseModel):
     product_id: int
     sku: str
+    barcode: str | None
     name: str
     category: str
     price: Decimal
@@ -123,7 +124,7 @@ def window(db: DB, _: MLAccess, origin_date: Origin = None, days: Days = 56,
 def products(db: DB, _: MLAccess) -> ProductsOut:
     rows = db.scalars(select(Product).where(Product.is_active.is_(True)).order_by(Product.id)).all()
     return ProductsOut(
-        items=[ProductRow(product_id=p.id, sku=p.sku, name=p.name, category=p.category, price=p.price,
+        items=[ProductRow(product_id=p.id, sku=p.sku, barcode=p.barcode, name=p.name, category=p.category, price=p.price,
                           current_stock=p.current_stock, min_stock=p.min_stock) for p in rows],
         total=len(rows),
     )

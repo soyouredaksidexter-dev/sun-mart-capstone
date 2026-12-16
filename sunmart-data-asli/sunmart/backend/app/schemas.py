@@ -47,7 +47,12 @@ class TokenOut(BaseModel):
 # ---------------------------------------------------------------- produk & stok
 
 
+Barcode = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[0-9A-Za-z-]{4,32}$")]
+"""Barcode hasil scan: 4-32 karakter angka/huruf/tanda minus (UPC-A 12 digit, EAN-13, EAN-8, Code128)."""
+
+
 class ProductIn(BaseModel):
+    barcode: Barcode
     sku: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)] | None = None
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)]
     category: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
@@ -59,6 +64,7 @@ class ProductIn(BaseModel):
 class ProductPatch(BaseModel):
     """Stok TIDAK bisa diubah di sini; gunakan barang masuk atau opname + penyesuaian."""
 
+    barcode: Barcode | None = None
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)] | None = None
     category: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)] | None = None
     price: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=2)
@@ -69,6 +75,7 @@ class ProductPatch(BaseModel):
 class ProductOut(ORM):
     id: int
     sku: str
+    barcode: str | None
     name: str
     category: str
     price: Decimal
