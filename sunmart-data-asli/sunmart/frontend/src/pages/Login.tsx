@@ -32,9 +32,8 @@ export function Login() {
   return (
     <div className="login">
       <div className="lp">
-        <div className="logo" style={{ padding: 0 }}>
-          <span className="sun" />
-          Sun Mart
+        <div className="logo logo-lg" style={{ padding: 0 }}>
+          <img src="/logo-sunmart.png" alt="SunMart" />
         </div>
         <h1 style={{ fontSize: 38, lineHeight: "46px", maxWidth: 420 }}>Stok akurat, restock tepat.</h1>
         <p style={{ maxWidth: 420, color: "#DCFCE7", fontSize: 16, lineHeight: "24px", margin: 0 }}>

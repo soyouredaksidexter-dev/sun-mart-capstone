@@ -47,8 +47,7 @@ export function Layout() {
       <aside className={`side${open ? " open" : ""}`}>
         <div className="side-top">
           <div className="logo">
-            <span className="sun" />
-            Sun Mart
+            <img src="/logo-sunmart.png" alt="SunMart" />
           </div>
           <button className="menu-btn" aria-label={open ? "Tutup menu" : "Buka menu"} aria-expanded={open}
             onClick={() => setOpen(!open)}>

@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Bubble, CategoryPicker, Chip, ErrorBox, Head, Loading, useDebounced, useToast } from "../components/ui";
 import { ApiError, api, qs } from "../lib/api";
 import { newKey, rp } from "../lib/format";
@@ -41,6 +41,18 @@ export function Kasir() {
   };
   const lines = Object.values(cart);
   const total = lines.reduce((a, l) => a + l.qty * Number(l.p.price), 0);
+  const count = lines.reduce((a, l) => a + l.qty, 0);
+
+  // HP: bar keranjang melayang disembunyikan saat kartu keranjang sudah terlihat di layar.
+  const cartRef = useRef<HTMLDivElement>(null);
+  const [cartVisible, setCartVisible] = useState(false);
+  useEffect(() => {
+    const el = cartRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(([e]) => setCartVisible(e.isIntersecting), { threshold: 0.15 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
 
   const pay = useMutation({
     mutationFn: () =>
@@ -111,7 +123,7 @@ export function Kasir() {
           )}
         </div>
 
-        <div className="card">
+        <div className="card" id="keranjang" ref={cartRef}>
           <h2 style={{ fontSize: 18, marginBottom: 12 }}>Keranjang</h2>
           {lines.length ? lines.map(({ p, qty }) => (
             <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 0", borderTop: "1px solid var(--bd)" }}>
@@ -143,6 +155,15 @@ export function Kasir() {
           </div>
         </div>
       </div>
+      {lines.length > 0 && !cartVisible && (
+        <button className="cart-fab" onClick={() => cartRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+          <span>
+            <b>{count} barang</b>
+            <span className="mono" style={{ marginLeft: 10 }}>{rp(total)}</span>
+          </span>
+          <span style={{ fontWeight: 600 }}>Lihat keranjang ›</span>
+        </button>
+      )}
     </>
   );
 }
