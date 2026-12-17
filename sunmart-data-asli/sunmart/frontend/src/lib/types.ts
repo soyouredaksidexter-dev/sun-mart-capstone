@@ -101,3 +101,31 @@ export interface Dashboard {
   check_items: CheckItem[];
   restock_items: Recommendation[];
 }
+
+/** Hasil model AI tim AE (POST /api/restock/ai). */
+export type AIStatus = "Kritis" | "Segera restock" | "Aman" | "Cek manual";
+export interface AIRestockItem {
+  product_id: number;
+  sku: string;
+  name: string;
+  current_stock: number;
+  tier: string | null;
+  demand_class: string | null;
+  forecast_status: string | null;
+  forecast_7d: number | null;
+  daily_rate: number | null;
+  days_left: number | null;
+  suggested_order: number | null;
+  status: AIStatus;
+  summary: string;
+  flags: string[];
+}
+export interface AIRestockOut {
+  origin_date: string;
+  start_date: string;
+  model_version: string | null;
+  generated_at: string | null;
+  is_forecast_outdated: boolean;
+  warning: string | null;
+  items: AIRestockItem[];
+}

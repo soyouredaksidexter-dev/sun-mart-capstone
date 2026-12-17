@@ -30,7 +30,7 @@ def movements(db: Session, pid: int) -> list[StockMovement]:
     ))
 
 
-def sell(client: TestClient, tokens: H, items: list[dict], key: str | None = None):  # noqa: ANN201
+def sell(client: TestClient, tokens: H, items: list[dict], key: str | None = None):
     return client.post(
         "/api/sales", json={"items": items},
         headers={**tokens["kasir"], "Idempotency-Key": key or str(uuid.uuid4())},
@@ -57,7 +57,7 @@ def test_me_and_missing_token(client: TestClient, tokens: H) -> None:
 
 
 def test_sale_success_reduces_stock_and_writes_movement(
-    client: TestClient, tokens: H, make_product, db: Session  # noqa: ANN001
+    client: TestClient, tokens: H, make_product, db: Session
 ) -> None:
     p = make_product(stock=10, price=5000)
     r = sell(client, tokens, [{"product_id": p["id"], "qty": 3}])
@@ -73,7 +73,7 @@ def test_sale_success_reduces_stock_and_writes_movement(
 
 
 def test_failed_sale_does_not_change_stock(
-    client: TestClient, tokens: H, make_product, db: Session  # noqa: ANN001
+    client: TestClient, tokens: H, make_product, db: Session
 ) -> None:
     a, b = make_product(stock=10), make_product(stock=10)
     before = (stock_of(db, a["id"]), len(movements(db, a["id"])))
@@ -93,7 +93,7 @@ def test_failed_sale_does_not_change_stock(
 
 
 def test_failed_sale_recorded_and_replayed(
-    client: TestClient, tokens: H, make_product, db: Session  # noqa: ANN001
+    client: TestClient, tokens: H, make_product, db: Session
 ) -> None:
     p = make_product(stock=10)
     client.patch(f"/api/products/{p['id']}", json={"is_active": False}, headers=tokens["stok"])
@@ -108,7 +108,7 @@ def test_failed_sale_recorded_and_replayed(
 
 
 def test_duplicate_idempotency_key_reduces_stock_once(
-    client: TestClient, tokens: H, make_product, db: Session  # noqa: ANN001
+    client: TestClient, tokens: H, make_product, db: Session
 ) -> None:
     p = make_product(stock=10)
     key = str(uuid.uuid4())
@@ -121,7 +121,7 @@ def test_duplicate_idempotency_key_reduces_stock_once(
     assert sum(m.type == MovementType.SALE for m in movements(db, p["id"])) == 1
 
 
-def test_concurrent_duplicate_key_reduces_once(make_product, db: Session) -> None:  # noqa: ANN001
+def test_concurrent_duplicate_key_reduces_once(make_product, db: Session) -> None:
     p = make_product(stock=50)
     key = str(uuid.uuid4())
 
@@ -136,7 +136,7 @@ def test_concurrent_duplicate_key_reduces_once(make_product, db: Session) -> Non
     assert stock_of(db, p["id"]) == 45
 
 
-def test_concurrent_sales_keep_stock_correct(make_product, db: Session) -> None:  # noqa: ANN001
+def test_concurrent_sales_keep_stock_correct(make_product, db: Session) -> None:
     p = make_product(stock=100)
     n, qty = 40, 2
 
@@ -155,7 +155,7 @@ def test_concurrent_sales_keep_stock_correct(make_product, db: Session) -> None:
 
 
 def test_negative_stock_allowed_and_flagged(
-    client: TestClient, tokens: H, make_product  # noqa: ANN001
+    client: TestClient, tokens: H, make_product
 ) -> None:
     p = make_product(stock=2)
     r = sell(client, tokens, [{"product_id": p["id"], "qty": 5}])
@@ -168,7 +168,7 @@ def test_negative_stock_allowed_and_flagged(
 
 
 def test_negative_stock_rejected_when_config_off(
-    client: TestClient, tokens: H, make_product, db: Session, monkeypatch: pytest.MonkeyPatch  # noqa: ANN001
+    client: TestClient, tokens: H, make_product, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(get_settings(), "allow_negative_stock", False)
     p = make_product(stock=2)
@@ -180,7 +180,7 @@ def test_negative_stock_rejected_when_config_off(
 # ---------------------------------------------------------------- barang masuk
 
 
-def test_goods_receipt(client: TestClient, tokens: H, make_product, db: Session) -> None:  # noqa: ANN001
+def test_goods_receipt(client: TestClient, tokens: H, make_product, db: Session) -> None:
     p = make_product(stock=3)
     r = client.post("/api/goods-receipts", headers=tokens["stok"],
                     json={"items": [{"product_id": p["id"], "qty": 12, "supplier_note": "Pemasok A"}]})
@@ -197,7 +197,7 @@ def test_goods_receipt(client: TestClient, tokens: H, make_product, db: Session)
 # ---------------------------------------------------------------- opname & penyesuaian
 
 
-def test_opname_and_adjustment(client: TestClient, tokens: H, make_product, db: Session) -> None:  # noqa: ANN001
+def test_opname_and_adjustment(client: TestClient, tokens: H, make_product, db: Session) -> None:
     a, b, c = make_product(stock=20), make_product(stock=8), make_product(stock=5)
     r = client.post("/api/opnames", headers=tokens["stok"], json={"items": [
         {"product_id": a["id"], "physical_qty": 17},
@@ -235,7 +235,7 @@ def test_opname_and_adjustment(client: TestClient, tokens: H, make_product, db: 
 
 
 def test_adjustment_accounts_for_sales_after_opname(
-    client: TestClient, tokens: H, make_product, db: Session  # noqa: ANN001
+    client: TestClient, tokens: H, make_product, db: Session
 ) -> None:
     p = make_product(stock=20)
     client.post("/api/opnames", headers=tokens["stok"],
@@ -249,7 +249,7 @@ def test_adjustment_accounts_for_sales_after_opname(
 # ---------------------------------------------------------------- riwayat & impor
 
 
-def test_movements_filter_and_pagination(client: TestClient, tokens: H, make_product) -> None:  # noqa: ANN001
+def test_movements_filter_and_pagination(client: TestClient, tokens: H, make_product) -> None:
     p = make_product(stock=10)
     sell(client, tokens, [{"product_id": p["id"], "qty": 1}])
     r = client.get(f"/api/movements?product_id={p['id']}&size=1", headers=tokens["pemilik"])
@@ -294,12 +294,16 @@ def test_import_csv(client: TestClient, tokens: H, db: Session) -> None:
 # ---------------------------------------------------------------- RBAC
 
 
+# POST yang hanya menghitung (tidak mengubah data toko): boleh untuk pemilik.
+READ_ONLY_POSTS = {"/api/auth/login", "/api/restock/ai"}
+
+
 def _write_routes() -> list[tuple[str, str]]:
     """Semua endpoint tulis dari skema OpenAPI, jadi endpoint baru otomatis ikut dites."""
     out = []
     for path, ops in app.openapi()["paths"].items():
         for method in ops:
-            if method in ("post", "put", "patch", "delete") and path != "/api/auth/login":
+            if method in ("post", "put", "patch", "delete") and path not in READ_ONLY_POSTS:
                 out.append((method.upper(), path.replace("{product_id}", "1").replace("{kind}", "stock")))
     return out
 

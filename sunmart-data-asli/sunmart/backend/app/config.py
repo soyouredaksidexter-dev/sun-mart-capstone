@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     # Kunci rahasia untuk service AE yang memanggil /api/ml/* tanpa login.
     # Kosong = akses lewat X-API-Key dimatikan (hanya token login yang berlaku).
     ml_api_key: str = ""
+    # API model milik tim AE (forecast + restock + chatbot). Kosong = fitur AI nonaktif.
+    ae_api_url: str = ""
+    ae_api_key: str = ""
+    ae_timeout_seconds: float = 60.0
 
     # ASUMSI TIM (bisa diubah)
     allow_negative_stock: bool = True  # penjualan yang membuat stok minus tetap diproses
