@@ -117,3 +117,19 @@ td { padding: 12px 14px; border-top: 1px solid var(--bd); vertical-align: middle
     background: #15803D; color: #fff; cursor: pointer; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
   .pos { padding-bottom: 80px; }
 }
+
+/* ---- Kasir: pembayaran & struk ---- */
+.pay-opt { display: flex; align-items: center; gap: 14px; padding: 16px; border: 2px solid var(--bd); border-radius: 14px;
+  background: var(--card, transparent); color: inherit; cursor: pointer; text-align: left; font: inherit; width: 100%; }
+.pay-opt[aria-pressed="true"] { border-color: var(--gt); background: rgba(34, 197, 94, 0.08); }
+.cash-in { font-size: 28px; font-weight: 700; min-height: 60px; text-align: right; }
+.nom { display: flex; gap: 8px; flex-wrap: wrap; }
+.nom .btn { min-height: 38px; padding: 0 14px; font-size: 14px; }
+.done-ic { width: 76px; height: 76px; border-radius: 50%; background: #DCFCE7; color: #15803D; display: grid; place-items: center; margin: 0 auto 12px; }
+.rcpt-row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; }
+@media print {
+  .side, .menu-btn, .cart-fab, .no-print, .toast { display: none !important; }
+  .app { display: block !important; }
+  .main { padding: 0 !important; }
+  .receipt { box-shadow: none !important; border: 0 !important; max-width: 320px !important; margin: 0 !important; }
+}

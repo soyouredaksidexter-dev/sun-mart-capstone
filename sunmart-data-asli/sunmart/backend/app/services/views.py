@@ -87,7 +87,8 @@ def sale_out(db: Session, sale: Sale) -> SaleOut:
     cashier = db.get(User, sale.cashier_id)
     return SaleOut(
         id=sale.id, idempotency_key=sale.idempotency_key, status=sale.status, total=sale.total,
-        created_at=sale.created_at, cashier=cashier.name if cashier else "-", items=items,
+        payment_method=sale.payment_method or "TUNAI", amount_paid=sale.amount_paid,
+        change_amount=sale.change_amount, created_at=sale.created_at, cashier=cashier.name if cashier else "-", items=items,
         warnings=warnings,
     )
 

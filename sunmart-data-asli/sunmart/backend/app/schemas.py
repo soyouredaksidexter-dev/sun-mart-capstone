@@ -99,8 +99,16 @@ class SaleItemIn(BaseModel):
     qty: int = Field(gt=0, le=10_000)
 
 
+PaymentMethod = Literal["TUNAI", "QRIS"]
+
+
 class SaleIn(BaseModel):
     items: list[SaleItemIn] = Field(min_length=1)
+    payment_method: PaymentMethod = "TUNAI"
+    amount_paid: Decimal | None = Field(
+        None, ge=0, le=Decimal(1000000000),
+        description="Uang diterima (tunai). Kosong = uang pas. Untuk QRIS diabaikan (= total).",
+    )
 
 
 class SaleItemOut(BaseModel):
@@ -118,6 +126,9 @@ class SaleOut(BaseModel):
     idempotency_key: str
     status: SaleStatus
     total: Decimal
+    payment_method: PaymentMethod
+    amount_paid: Decimal | None
+    change_amount: Decimal | None
     created_at: datetime
     cashier: str
     items: list[SaleItemOut]

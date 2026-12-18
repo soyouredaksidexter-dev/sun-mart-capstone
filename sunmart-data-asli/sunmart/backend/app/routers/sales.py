@@ -29,7 +29,8 @@ def create_sale(
     if not idempotency_key or not idempotency_key.strip():
         raise DomainError("Header Idempotency-Key wajib diisi untuk mencegah transaksi ganda.", 400)
     res = svc.create_sale(
-        db, user, idempotency_key.strip(), [svc.SaleLine(i.product_id, i.qty) for i in body.items]
+        db, user, idempotency_key.strip(), [svc.SaleLine(i.product_id, i.qty) for i in body.items],
+        payment_method=body.payment_method, amount_paid=body.amount_paid,
     )
     if res.replayed:
         response.status_code = 200

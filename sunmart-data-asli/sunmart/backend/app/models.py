@@ -141,7 +141,10 @@ class StockMovement(Base):
 
 class Sale(TimestampMixin, Base):
     __tablename__ = "sales"
-    __table_args__ = (Index("ix_sales_created", "created_at"),)
+    __table_args__ = (
+        Index("ix_sales_created", "created_at"),
+        CheckConstraint("payment_method IN ('TUNAI', 'QRIS')", name="ck_sales_payment_method"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     idempotency_key: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
@@ -150,6 +153,10 @@ class Sale(TimestampMixin, Base):
     status: Mapped[SaleStatus] = mapped_column(_enum(SaleStatus, "sale_status"), nullable=False)
     # Diisi bila status FAILED, agar request ulang dengan key sama mendapat jawaban yang sama.
     failure_reason: Mapped[str | None] = mapped_column(Text)
+    # Metode bayar (tanpa payment gateway): TUNAI atau QRIS statis toko.
+    payment_method: Mapped[str] = mapped_column(String(10), nullable=False, server_default="TUNAI")
+    amount_paid: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    change_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
 
     items: Mapped[list["SaleItem"]] = relationship(back_populates="sale")
 

@@ -180,6 +180,8 @@ def create_sale(
     idempotency_key: str,
     lines: list[SaleLine],
     at: datetime | None = None,
+    payment_method: str = "TUNAI",
+    amount_paid: Decimal | None = None,
 ) -> SaleResult:
     """Proses penjualan secara atomik dan idempoten.
 
@@ -190,6 +192,8 @@ def create_sale(
     at = _now(at)
     if not lines:
         raise DomainError("Keranjang kosong. Tambahkan minimal satu produk.")
+    if payment_method not in ("TUNAI", "QRIS"):
+        raise DomainError("Metode pembayaran harus TUNAI atau QRIS.")
     if (s := _existing_sale(db, idempotency_key)) is not None:
         db.rollback()
         return _replay(s)
@@ -202,7 +206,7 @@ def create_sale(
         with _tx(db):
             sale = Sale(
                 idempotency_key=idempotency_key, cashier_id=cashier.id, total=Decimal(0),
-                status=SaleStatus.SUCCESS, created_at=at,
+                status=SaleStatus.SUCCESS, created_at=at, payment_method=payment_method,
             )
             db.add(sale)
             db.flush()  # klaim key; request ganda yang bersamaan tertahan di sini
@@ -218,9 +222,19 @@ def create_sale(
                         f"Stok {p.name} tidak cukup (tersisa {p.current_stock}, diminta {qty})."
                     )
                 db.add(SaleItem(sale_id=sale.id, product_id=pid, qty=qty, unit_price=p.price))
-                _move(db, p, MovementType.SALE, -qty, cashier, at, "sale", sale.id)
+                _move(db, p, MovementType.SALE, -qty, cashier, at, "sale", sale.id,
+                      "Bayar QRIS" if payment_method == "QRIS" else "Bayar tunai")
                 total += p.price * qty
             sale.total = total
+            if payment_method == "QRIS":
+                paid = total  # QRIS statis: kasir memastikan nominal yang masuk sama dengan total
+            else:
+                paid = total if amount_paid is None else Decimal(amount_paid).quantize(Decimal("0.01"))
+                if paid < total:
+                    raise DomainError(
+                        f"Uang diterima Rp{paid:,.0f} kurang dari total Rp{total:,.0f}.".replace(",", ".")
+                    )
+            sale.amount_paid, sale.change_amount = paid, paid - total
         return SaleResult(sale, replayed=False)
     except IntegrityError:
         # Key yang sama baru saja disimpan oleh request lain.

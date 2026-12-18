@@ -36,11 +36,17 @@ export interface StockItem extends Product {
   needs_verification: boolean;
 }
 
+export type PaymentMethod = "TUNAI" | "QRIS";
 export interface SaleOut {
   id: number;
   status: "SUCCESS" | "FAILED";
   total: string;
-  items: { product_id: number; name: string; qty: number; stock_after: number }[];
+  payment_method: PaymentMethod;
+  amount_paid: string | null;
+  change_amount: string | null;
+  created_at: string;
+  cashier: string;
+  items: { product_id: number; name: string; qty: number; unit_price: string; subtotal: string; stock_after: number }[];
   warnings: string[];
 }
 
