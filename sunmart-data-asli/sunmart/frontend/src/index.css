@@ -133,3 +133,11 @@ td { padding: 12px 14px; border-top: 1px solid var(--bd); vertical-align: middle
   .main { padding: 0 !important; }
   .receipt { box-shadow: none !important; border: 0 !important; max-width: 320px !important; margin: 0 !important; }
 }
+
+/* Isian otomatis browser (password tersimpan) tetap mengikuti warna tema, tidak berubah putih */
+.in:-webkit-autofill, .in:-webkit-autofill:hover, .in:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px var(--card) inset;
+  -webkit-text-fill-color: var(--tx);
+  caret-color: var(--tx);
+  transition: background-color 9999s ease-out 0s;
+}

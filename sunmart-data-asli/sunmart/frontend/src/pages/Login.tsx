@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Icon } from "../components/ui";
 import { useAuth } from "../lib/auth";
 
 export function Login() {
@@ -7,6 +8,7 @@ export function Login() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState(false);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -44,8 +46,17 @@ export function Login() {
           </div>
           <div>
             <label htmlFor="p">Password</label>
-            <input id="p" className="in" type="password" autoComplete="current-password" value={password}
-              onChange={(e) => setPassword(e.target.value)} required />
+            <div style={{ position: "relative" }}>
+              <input id="p" className="in" type={show ? "text" : "password"} autoComplete="current-password"
+                value={password} onChange={(e) => setPassword(e.target.value)} required style={{ paddingRight: 52 }} />
+              <button type="button" onClick={() => setShow((v) => !v)}
+                aria-label={show ? "Sembunyikan password" : "Lihat password"} title={show ? "Sembunyikan password" : "Lihat password"}
+                style={{ position: "absolute", right: 6, top: "50%", transform: "translateY(-50%)", width: 36, height: 36,
+                  border: 0, borderRadius: 8, background: "#DCFCE7", color: "#166534", cursor: "pointer",
+                  display: "grid", placeItems: "center" }}>
+                <Icon name={show ? "eyeOff" : "eye"} size={20} />
+              </button>
+            </div>
           </div>
           {error && <div className="err-box" role="alert">{error}</div>}
           <button className="btn p" type="submit" disabled={busy}>
