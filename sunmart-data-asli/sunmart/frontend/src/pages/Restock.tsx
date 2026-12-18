@@ -180,10 +180,11 @@ export function Restock() {
         </table>
       </div>
       <Pager page={page} size={PAGE_SIZE} total={d.total} onPage={setPage} />
-      <div className="sub">
-        Usulan beli dalam satuan terkecil dan bukan pesanan otomatis; tetap periksa stok fisik produk yang ditandai perlu diverifikasi.
-        {d.counts["Belum dihitung"] > 0 && ` ${d.counts["Belum dihitung"].toLocaleString("id-ID")} produk belum ada di forecast AI (mis. produk baru) dan akan ikut pada forecast Senin berikutnya.`}
-      </div>
+      {d.counts["Belum dihitung"] > 0 && (
+        <div className="sub">
+          {d.counts["Belum dihitung"].toLocaleString("id-ID")} produk belum ada di forecast AI (mis. produk baru) dan akan ikut pada forecast Senin berikutnya.
+        </div>
+      )}
     </>
   );
 }

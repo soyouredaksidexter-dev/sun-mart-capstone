@@ -260,7 +260,7 @@ export function Kasir() {
 
   return (
     <>
-      <Head title="Kasir" sub="Pilih produk, lalu bayar. Stok berkurang setelah transaksi berhasil." />
+      <Head title="Kasir" />
       <div className="pos" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 340px", gap: 24, alignItems: "start" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           <div style={{ position: "relative" }}>

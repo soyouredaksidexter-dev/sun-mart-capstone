@@ -82,7 +82,7 @@ td { padding: 12px 14px; border-top: 1px solid var(--bd); vertical-align: middle
 .lp { background: linear-gradient(140deg, #14532D, #15803D); color: #fff; padding: 56px; display: flex; flex-direction: column; justify-content: center; gap: 16px; position: relative; overflow: hidden; }
 .lp:before { content: ""; position: absolute; right: -80px; top: -80px; width: 320px; height: 320px; border-radius: 50%; background: rgba(251,191,36,.28); }
 .lp > * { position: relative; }
-.rp { padding: 56px; display: flex; flex-direction: column; justify-content: center; gap: 14px; max-width: 560px; }
+.rp { padding: 56px; display: flex; flex-direction: column; justify-content: center; gap: 14px; width: 100%; max-width: 440px; margin: 0 auto; }
 .role { display: flex; gap: 16px; align-items: center; text-align: left; padding: 18px; border-radius: 16px; border: 1px solid var(--bd); background: var(--card); cursor: pointer; width: 100%; box-shadow: var(--sh); }
 .role:hover, .role.on { border-color: #15803D; }
 .ov { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 5; }
