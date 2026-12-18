@@ -1,13 +1,6 @@
 import { useState, type FormEvent } from "react";
-import { Bubble, type IconName } from "../components/ui";
+import { Icon } from "../components/ui";
 import { useAuth } from "../lib/auth";
-
-/** Akun demo dari seed. Kartu peran hanya mengisi form; login tetap lewat username/password. */
-const DEMO: [username: string, password: string, icon: IconName, title: string, desc: string][] = [
-  ["kasir1", "kasir123", "cart", "Kasir", "Proses penjualan dan lihat stok terkini"],
-  ["stok1", "stok123", "clip", "Pengelola stok", "Kelola produk, barang masuk, opname, dan penyesuaian"],
-  ["pemilik1", "pemilik123", "trend", "Pemilik", "Pantau dashboard dan rekomendasi restock (hanya melihat)"],
-];
 
 export function Login() {
   const { login } = useAuth();
@@ -15,6 +8,7 @@ export function Login() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState(false);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -42,7 +36,8 @@ export function Login() {
         </p>
       </div>
       <div className="rp">
-        <h2 style={{ fontSize: 24 }}>Masuk</h2>
+        <h2 style={{ fontSize: 28, textAlign: "center" }}>Masuk</h2>
+        <div className="sub" style={{ textAlign: "center", marginTop: -6 }}>Masukkan username dan password akun Anda.</div>
         <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           <div>
             <label htmlFor="u">Username</label>
@@ -51,28 +46,23 @@ export function Login() {
           </div>
           <div>
             <label htmlFor="p">Password</label>
-            <input id="p" className="in" type="password" autoComplete="current-password" value={password}
-              onChange={(e) => setPassword(e.target.value)} required />
+            <div style={{ position: "relative" }}>
+              <input id="p" className="in" type={show ? "text" : "password"} autoComplete="current-password"
+                value={password} onChange={(e) => setPassword(e.target.value)} required style={{ paddingRight: 52 }} />
+              <button type="button" onClick={() => setShow((v) => !v)}
+                aria-label={show ? "Sembunyikan password" : "Lihat password"} title={show ? "Sembunyikan password" : "Lihat password"}
+                style={{ position: "absolute", right: 6, top: "50%", transform: "translateY(-50%)", width: 40, height: 40,
+                  border: 0, borderRadius: 10, background: "transparent", color: "var(--mu)", cursor: "pointer",
+                  display: "grid", placeItems: "center" }}>
+                <Icon name={show ? "eyeOff" : "eye"} size={20} />
+              </button>
+            </div>
           </div>
           {error && <div className="err-box" role="alert">{error}</div>}
           <button className="btn p" type="submit" disabled={busy}>
             {busy ? "Memeriksa..." : "Masuk"}
           </button>
         </form>
-        <div className="sub" style={{ margin: "10px 0 0" }}>
-          Akun demo (prototipe, data contoh). Klik untuk mengisi form:
-        </div>
-        {DEMO.map(([u, pw, icon, title, desc]) => (
-          <button key={u} type="button" className={`role${username === u ? " on" : ""}`}
-            onClick={() => { setUsername(u); setPassword(pw); setError(null); }}>
-            <Bubble name={icon} bg="#DCFCE7" fg="#166534" />
-            <span>
-              <b style={{ fontSize: 16 }}>{title}</b> <span className="mono" style={{ color: "var(--mu)", fontSize: 12 }}>{u}</span>
-              <br />
-              <span style={{ color: "var(--mu)" }}>{desc}</span>
-            </span>
-          </button>
-        ))}
       </div>
     </div>
   );
