@@ -10,7 +10,8 @@ from fastapi.responses import Response
 
 from app.config import get_settings
 from app.deps import DB, HistoryViewer
-from app.models import MovementType
+from app.models import AIRestock, MovementType, Product
+from app.routers import ai
 from app.routers.movements import movement_out, movements_query
 from app.schemas import (
     Assumptions,
@@ -20,6 +21,7 @@ from app.schemas import (
     RecommendationOut,
     RecommendationPage,
 )
+from app.services import ai_restock as ai_restock_svc
 from app.services.restock import Recommendation, latest_sale_at, recommendations
 from app.services.views import WIB
 
@@ -30,6 +32,7 @@ TYPE_LABEL = {
     MovementType.GOODS_IN: "Barang masuk",
     MovementType.ADJUSTMENT: "Penyesuaian",
     MovementType.INITIAL: "Stok awal",
+    MovementType.GOODS_OUT: "Barang keluar",
 }
 
 
@@ -72,6 +75,17 @@ def restock_recommendations(
     )
 
 
+def _ai_rec(i: ai.AIItem) -> RecommendationOut:
+    return RecommendationOut(
+        product_id=i.product_id, sku=i.sku, name=i.name, category=i.category, current_stock=i.current_stock,
+        min_stock=i.min_stock, avg_daily_sales=round(i.daily_rate or 0, 2),
+        days_left=None if i.days_left is None else round(i.days_left, 1),
+        priority=i.status if i.status in ("Kritis", "Segera restock") else "Aman",  # type: ignore[arg-type]
+        suggested_qty=i.suggested_order or 0, needs_verification=i.needs_verification,
+        verification_reasons=i.verification_reasons,
+    )
+
+
 @router.get("/dashboard", response_model=DashboardOut, summary="Ringkasan dashboard")
 def dashboard(
     db: DB, _: HistoryViewer, limit: Annotated[int, Query(ge=1, le=500)] = 20
@@ -81,18 +95,24 @@ def dashboard(
     # urutkan: minus dulu, lalu selisih, lalu belum opname
     check.sort(key=lambda r: (r.product.current_stock >= 0, r.product.unresolved_diff is None,
                               r.product.name))
-    restock = [r for r in recs if r.calc.priority != "Aman"]
+    # Restock: hanya dari model AI tim AE (revisi tim), supaya tidak ada dua angka berbeda.
+    counts = ai.ai_counts(db)
+    stmt, st, order = ai.ai_query()
+    urgent = db.execute(stmt.where(st.in_(("Kritis", "Segera restock"))).order_by(
+        order, AIRestock.days_left.asc().nulls_last(), Product.name).limit(limit)).all()
     return DashboardOut(
         needs_check=len(check),
-        needs_restock=len(restock),
-        stock_safe=len(recs) - len(restock),
+        needs_restock=counts["Kritis"] + counts["Segera restock"],
+        stock_safe=counts["Aman"],
         total_products=len(recs),
+        ai_origin_date=ai_restock_svc.state(db).origin_date,
+        ai_not_calculated=counts["Belum dihitung"],
         check_items=[CheckItem(
             product_id=r.product.id, sku=r.product.sku, name=r.product.name,
             current_stock=r.product.current_stock, unresolved_diff=r.product.unresolved_diff,
             reasons=r.reasons,
         ) for r in check[:limit]],
-        restock_items=[_rec_out(r) for r in restock[:limit]],
+        restock_items=[_ai_rec(ai.item_out(p, r)) for p, r in urgent],
     )
 
 

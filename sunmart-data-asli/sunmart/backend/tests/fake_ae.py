@@ -43,13 +43,32 @@ class ForecastReq(BaseModel):
     sales: list[Sale] = []
 
 
+# Hasil forecast tersimpan (AE: dijalankan tiap Senin 06.00), dibaca lewat GET /forecast.
+STORE: dict = {"origin_date": None, "model_version": "tiruan-1", "items": []}
+
+
+@app.get("/forecast")
+def get_forecast(origin_date: date | None = None, limit: int = 100, offset: int = 0,
+                 x_api_key: str | None = Header(None)) -> dict:
+    check(x_api_key)
+    calls.append(("get_forecast", {"origin_date": origin_date, "limit": limit, "offset": offset}))
+    if STORE["origin_date"] is None or (origin_date and str(origin_date) != str(STORE["origin_date"])):
+        return ok({"origin_date": None, "horizon_days": 7, "model_version": None, "total": 0, "items": []})
+    items = STORE["items"]
+    return ok({"origin_date": STORE["origin_date"], "horizon_days": 7, "model_version": STORE["model_version"],
+               "total": len(items), "items": items[offset:offset + limit]})
+
+
 @app.post("/forecast")
 def forecast(body: ForecastReq, x_api_key: str | None = Header(None)) -> dict:
     check(x_api_key)
-    calls.append(("forecast", body.model_dump(mode="json")))
+    calls.append(("forecast", {"products": len(body.products or []), "sales": len(body.sales)}))
+    by_sku: dict[str, list[Sale]] = {}
+    for sale in body.sales:
+        by_sku.setdefault(sale.sku_id, []).append(sale)
     items = []
     for m in body.products or []:
-        rows = [s for s in body.sales if s.sku_id == m.sku_id]
+        rows = by_sku.get(m.sku_id, [])
         qty = sum(s.qty for s in rows)
         days = len({s.date for s in rows})
         weeks = [sum(s.qty for s in rows if 0 <= (body.as_of_date - s.date).days - 7 * w < 7) for w in range(8)]
@@ -60,6 +79,7 @@ def forecast(body: ForecastReq, x_api_key: str | None = Header(None)) -> dict:
             "forecast_7d": round(qty / 8, 2) if days else 0.0, "status": status, "sold_days_56": days, "qty_56": qty,
             "max_weekly_qty_8w": max(weeks), "last_sale_date": max((s.date for s in rows), default=None),
         })
+    STORE.update(origin_date=str(body.as_of_date), items=items)
     return ok({"origin_date": body.as_of_date, "horizon_days": 7, "model_version": "tiruan-1",
                "generated_at": datetime(2026, 12, 17, 12, tzinfo=UTC).isoformat(), "saved_to_store": False, "items": items})
 

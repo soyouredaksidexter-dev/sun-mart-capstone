@@ -1,129 +1,157 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useRef, useState } from "react";
-import { Bar, Chip, ErrorBox, Head, Icon, Loading, Pager, Tile, useToast, type Tone } from "../components/ui";
-import { api, qs } from "../lib/api";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { Bar, Chip, ErrorBox, Head, Icon, Loading, Pager, Tile, useDebounced, useToast, type Tone } from "../components/ui";
+import { ApiError, api, qs } from "../lib/api";
 import { wib } from "../lib/format";
-import type { AIRestockItem, AIRestockOut, AIStatus, Priority, RecommendationPage } from "../lib/types";
+import type { AIPage, AIStatus, AISync, Priority } from "../lib/types";
 
-export const prioTone = (p: Priority): Tone => (p === "Kritis" ? "r" : p === "Aman" ? "g" : "a");
-const COLOR: Record<Priority, string> = { Kritis: "#EF4444", "Segera restock": "#F59E0B", Aman: "#22C55E" };
-const FILTERS: ("Semua" | Priority)[] = ["Semua", "Kritis", "Segera restock", "Aman"];
-const aiTone = (s: AIStatus): Tone => (s === "Cek manual" ? "n" : prioTone(s));
-const BATCH = 20; // model AE: ±6 detik per 20 produk
-const dayWIB = (iso: string) => new Date(iso).toLocaleDateString("sv-SE", { timeZone: "Asia/Jakarta" });
+export const prioTone = (p: Priority | AIStatus): Tone =>
+  p === "Kritis" ? "r" : p === "Segera restock" ? "a" : p === "Aman" ? "g" : "n";
+const COLOR: Record<string, string> = { Kritis: "#EF4444", "Segera restock": "#F59E0B", Aman: "#22C55E" };
+const FILTERS: ("Semua" | AIStatus)[] = ["Semua", "Kritis", "Segera restock", "Cek manual", "Aman", "Belum dihitung"];
 const FORECAST_STATUS: Record<string, string> = {
   ok: "riwayat cukup", tidak_menentu: "penjualan tidak menentu", riwayat_kurang: "riwayat penjualan kurang",
   tidak_laku_30_hari: "tidak laku 30 hari",
 };
+const PAGE_SIZE = 50;
+const SYNC_STEP = 500;
+const num = (v: number | null, d = 1) => (v === null ? "-" : v.toLocaleString("id-ID", { maximumFractionDigits: d }));
+const day = (iso: string | null) =>
+  iso ? new Date(`${iso}T00:00:00+07:00`).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : "-";
 
+/** Rekomendasi restock HANYA dari model AI tim AE: forecast mingguan (Senin 06.00) + hitungan restock dengan stok kita. */
 export function Restock() {
-  const [filt, setFilt] = useState<"Semua" | Priority>("Semua");
-  const [page, setPage] = useState(1);
+  const qc = useQueryClient();
   const toast = useToast();
-  const [ai, setAi] = useState<Record<number, AIRestockItem>>({});
-  const [aiMeta, setAiMeta] = useState<AIRestockOut | null>(null);
-  const [origin, setOrigin] = useState("");
-  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [filt, setFilt] = useState<"Semua" | AIStatus>("Semua");
+  const [q, setQ] = useState("");
+  const dq = useDebounced(q);
+  const [page, setPage] = useState(1);
+  const [sync, setSync] = useState<{ done: number; total: number } | null>(null);
   const stop = useRef(false);
-  const q = useQuery({
-    queryKey: ["restock", filt, page],
-    queryFn: () => api<RecommendationPage>(`/restock-recommendations${qs({ priority: filt === "Semua" ? null : filt, page, size: 50 })}`),
+  const tried = useRef(new Set<number>());
+
+  const list = useQuery({
+    queryKey: ["restock-ai", filt, dq, page],
+    queryFn: () => api<AIPage>(`/restock/ai${qs({ status: filt === "Semua" ? null : filt, q: dq, page, size: PAGE_SIZE })}`),
     placeholderData: keepPreviousData,
   });
-  if (q.isLoading) return <Loading what="rekomendasi" />;
-  if (q.isError || !q.data) return <ErrorBox error={q.error} />;
-  const d = q.data;
-  const a = d.assumptions;
-  const rows = d.items;
-  const defaultOrigin = a.sales_data_until ? dayWIB(a.sales_data_until) : "";
-  const shownAi = rows.filter((r) => ai[r.product_id]).length;
 
-  // Kirim produk di halaman ini ke model AE per 20 produk, berurutan, supaya tiap panggilan singkat.
-  const runAI = async () => {
-    const ids = rows.map((r) => r.product_id);
+  // Stok berubah sejak dihitung (ada penjualan/barang masuk) -> hitung ulang produk di halaman ini saja.
+  useEffect(() => {
+    const ids = (list.data?.items ?? []).filter((i) => i.stock_changed && !tried.current.has(i.product_id)).map((i) => i.product_id);
+    if (!ids.length || sync) return;
+    ids.forEach((i) => tried.current.add(i));
+    api<{ updated: number }>("/restock/ai/refresh", { body: { product_ids: ids } })
+      .then((r) => { if (r.updated) qc.invalidateQueries({ queryKey: ["restock-ai"] }); })
+      .catch(() => { /* tetap tampilkan hasil lama dengan tanda "stok berubah" */ });
+  }, [list.data, sync, qc]);
+
+  const runSync = async () => {
     stop.current = false;
-    setProgress({ done: 0, total: ids.length });
+    setSync({ done: 0, total: 0 });
     try {
-      for (let i = 0; i < ids.length && !stop.current; i += BATCH) {
-        const out = await api<AIRestockOut>("/restock/ai", {
-          body: { product_ids: ids.slice(i, i + BATCH), origin_date: origin || defaultOrigin || null },
-        });
-        setAi((prev) => ({ ...prev, ...Object.fromEntries(out.items.map((x) => [x.product_id, x])) }));
-        setAiMeta(out);
-        setProgress({ done: Math.min(i + BATCH, ids.length), total: ids.length });
+      let offset: number | null | undefined = 0;
+      let step = SYNC_STEP;
+      while (offset !== null && offset !== undefined && !stop.current) {
+        let r: AISync;
+        try {
+          r = await api<AISync>("/restock/ai/sync", { body: { offset, limit: step } });
+        } catch (e) {
+          // Server AE lambat (504) -> perkecil tahap lalu ulangi offset yang sama.
+          if (e instanceof ApiError && e.status === 504 && step > 50) { step = Math.floor(step / 2); continue; }
+          throw e;
+        }
+        setSync({ done: r.done, total: r.total });
+        offset = r.next_offset === null || r.next_offset === undefined ? null : offset + step;
       }
-      toast(stop.current ? "Perhitungan AI dihentikan." : "Rekomendasi AI selesai dihitung.");
+      tried.current.clear();
+      toast(stop.current ? "Pembaruan dihentikan; sebagian produk sudah diperbarui." : "Rekomendasi restock sudah diperbarui dari model AI.");
     } catch (e) {
       toast(e instanceof Error ? e.message : "Gagal menghubungi layanan AI.", "err");
     } finally {
-      setProgress(null);
+      setSync(null);
+      qc.invalidateQueries();
     }
   };
 
+  if (list.isLoading) return <Loading what="rekomendasi" />;
+  if (list.isError || !list.data) return <ErrorBox error={list.error} />;
+  const d = list.data;
+  const s = d.sync;
+  const never = !s.origin_date;
+
   return (
     <>
-      <Head
-        title="Rekomendasi restock"
-        sub={`Dari rata-rata penjualan ${a.forecast_window_days} hari terakhir dibanding stok terkini dan batas minimum. Asumsi: Kritis ≤ ${a.priority_critical_days} hari, segera ≤ ${a.priority_soon_days} hari, usulan beli untuk ${a.restock_cover_days} hari.${a.sales_data_until ? ` Data penjualan sampai ${wib(a.sales_data_until)}.` : ""}`}
-      />
-      <div className="g3">
-        <Tile icon="warn" bg="#FEE2E2" fg="#991B1B" label="Kritis" value={d.counts.Kritis} />
-        <Tile icon="trend" bg="#FEF3C7" fg="#92400E" label="Segera restock" value={d.counts["Segera restock"]} />
-        <Tile icon="ok" bg="#DCFCE7" fg="#166534" label="Aman" value={d.counts.Aman} />
-      </div>
+      <Head title="Rekomendasi restock"
+        sub="Dari model AI tim AE: perkiraan penjualan 7 hari ke depan (dihitung tiap Senin pukul 06.00) dibandingkan dengan stok terkini, lalu diberi prioritas dan usulan jumlah beli." />
+
       <div className="card">
-        <div style={{ display: "flex", gap: 16, alignItems: "end", flexWrap: "wrap", justifyContent: "space-between" }}>
-          <div style={{ flex: "1 1 320px" }}>
-            <h2 style={{ fontSize: 18, marginBottom: 6 }}>Rekomendasi AI</h2>
+        <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap", justifyContent: "space-between" }}>
+          <div style={{ flex: "1 1 360px" }}>
+            <h2 style={{ fontSize: 18, marginBottom: 6 }}>{never ? "Belum ada data dari AI" : `Forecast ${day(s.origin_date)}`}</h2>
             <div className="sub" style={{ margin: 0 }}>
-              Model tim AE memperkirakan penjualan 7 hari ke depan dari data 56 hari, lalu menghitung usulan beli
-              untuk {rows.length} produk di halaman ini (±6 detik per 20 produk).
+              {never
+                ? "Klik Perbarui dari AI untuk mengambil hasil forecast terbaru dari tim AE (sekitar 1 menit untuk 10.000 produk)."
+                : <>
+                  {s.total.toLocaleString("id-ID")} produk di-forecast{s.model_version ? ` · model ${s.model_version}` : ""}
+                  {s.finished_at ? ` · diperbarui ${wib(s.finished_at)}` : ` · pembaruan terakhir belum selesai (${s.done}/${s.total})`}
+                  {s.warning ? ` · ${s.warning}` : ""}
+                </>}
             </div>
+            {s.is_forecast_outdated && <div style={{ marginTop: 8 }}><Chip tone="a">Forecast sudah lebih dari seminggu, minta tim AE menjalankan ulang</Chip></div>}
           </div>
-          <div>
-            <label htmlFor="ai-origin">Tanggal acuan</label>
-            <input className="in" id="ai-origin" type="date" value={origin || defaultOrigin}
-              onChange={(e) => setOrigin(e.target.value)} disabled={!!progress} />
-          </div>
-          {progress ? (
-            <button className="btn" onClick={() => { stop.current = true; }}>Hentikan</button>
-          ) : (
-            <button className="btn p" disabled={!rows.length} onClick={runAI}>
-              <Icon name="trend" size={18} />Hitung dengan AI
-            </button>
-          )}
+          {sync ? <button className="btn" onClick={() => { stop.current = true; }}>Hentikan</button>
+            : <button className="btn p" onClick={runSync}><Icon name="sync" size={18} />Perbarui dari AI</button>}
         </div>
-        {progress && (
+        {sync && (
           <div style={{ marginTop: 14 }}>
             <div className="sub" style={{ marginBottom: 6 }}>
-              Sedang menghitung prediksi… {progress.done} dari {progress.total} produk selesai
+              Mengambil forecast dan menghitung restock… {sync.done.toLocaleString("id-ID")}{sync.total ? ` dari ${sync.total.toLocaleString("id-ID")}` : ""} produk
             </div>
-            <Bar pct={(progress.done / progress.total) * 100 + 2} color="#15803D" />
-          </div>
-        )}
-        {aiMeta && !progress && (
-          <div className="sub" style={{ marginTop: 12, fontSize: 13 }}>
-            Hasil AI untuk {shownAi} produk di halaman ini · data {aiMeta.start_date} s.d. {aiMeta.origin_date}
-            {aiMeta.model_version ? ` · model ${aiMeta.model_version}` : ""}
-            {aiMeta.warning ? ` · ${aiMeta.warning}` : ""}
-            {aiMeta.is_forecast_outdated && <> · <Chip tone="a">Forecast sudah lama</Chip></>}
+            <Bar pct={sync.total ? (sync.done / sync.total) * 100 + 2 : 2} color="#15803D" />
           </div>
         )}
       </div>
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        {FILTERS.map((x) => (
-          <button key={x} className={`chip ${x === filt ? "cg" : "cn"}`} onClick={() => { setFilt(x); setPage(1); }}>{x}</button>
-        ))}
+
+      <div className="g3" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))" }}>
+        <Tile icon="warn" bg="#FEE2E2" fg="#991B1B" label="Kritis" value={d.counts.Kritis} />
+        <Tile icon="trend" bg="#FEF3C7" fg="#92400E" label="Segera restock" value={d.counts["Segera restock"]} />
+        <Tile icon="clip" bg="#E5E7EB" fg="#374151" label="Cek manual" value={d.counts["Cek manual"]} />
+        <Tile icon="ok" bg="#DCFCE7" fg="#166534" label="Aman" value={d.counts.Aman} />
       </div>
+
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {FILTERS.map((x) => (
+            <button key={x} className={`chip ${x === filt ? "cg" : "cn"}`} onClick={() => { setFilt(x); setPage(1); }}>
+              {x}{x !== "Semua" && ` (${d.counts[x].toLocaleString("id-ID")})`}
+            </button>
+          ))}
+        </div>
+        <input className="in" style={{ flex: "1 1 220px" }} placeholder="Cari produk, kode, atau barcode" aria-label="Cari produk"
+          value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
+      </div>
+
       <div className="card" style={{ padding: 0 }}>
         <table>
-          <thead><tr><th>PRIORITAS</th><th>PRODUK</th><th>SISA STOK</th><th className="r">STOK</th><th className="r">JUAL/HARI</th><th className="r">USULAN BELI</th>{shownAi > 0 && <><th>AI: STATUS</th><th className="r">AI: PREDIKSI 7 HARI</th><th className="r">AI: USULAN BELI</th></>}</tr></thead>
+          <thead><tr>
+            <th>STATUS</th><th>PRODUK</th><th>PERKIRAAN HABIS</th><th className="r">STOK</th>
+            <th className="r">PREDIKSI 7 HARI</th><th className="r">USULAN BELI</th>
+          </tr></thead>
           <tbody>
-            {rows.map((r) => (
+            {d.items.map((r) => (
               <tr key={r.product_id}>
-                <td><Chip tone={prioTone(r.priority)}>{r.priority}</Chip></td>
-                <td>
+                <td style={{ whiteSpace: "nowrap" }}>
+                  <Chip tone={prioTone(r.status)}>{r.status}</Chip>
+                  {r.tier && <div className="sub" style={{ fontSize: 12, marginTop: 4 }}>Tier {r.tier}</div>}
+                </td>
+                <td style={{ minWidth: 240 }}>
                   <b>{r.name}</b>
+                  {r.summary && <div className="sub" style={{ fontSize: 12, marginTop: 2 }}>{r.summary}</div>}
+                  {r.forecast_status && r.forecast_status !== "ok" && (
+                    <div className="sub" style={{ fontSize: 12 }}>Catatan AI: {FORECAST_STATUS[r.forecast_status] ?? r.forecast_status}</div>
+                  )}
                   {r.needs_verification && (
                     <div style={{ marginTop: 6 }} title={r.verification_reasons.join(", ")}>
                       <Chip tone="a">Stok perlu diverifikasi</Chip>
@@ -132,41 +160,30 @@ export function Restock() {
                   )}
                 </td>
                 <td style={{ minWidth: 160 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <Bar pct={((r.days_left ?? 14) / 14) * 100 + 3} color={COLOR[r.priority]} />
-                    <span className="mono">{r.days_left === null ? "-" : r.current_stock > 0 ? `${Math.floor(r.days_left)} hari` : "habis"}</span>
-                  </div>
+                  {r.status === "Belum dihitung" ? <span className="sub">-</span> : (
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <Bar pct={((r.days_left ?? 14) / 14) * 100 + 3} color={COLOR[r.status] ?? "#9CA3AF"} />
+                      <span className="mono">{r.days_left === null ? "-" : r.current_stock > 0 ? `${Math.floor(r.days_left)} hari` : "habis"}</span>
+                    </div>
+                  )}
                 </td>
-                <td className="r mono" style={r.current_stock < 0 ? { color: "var(--rf)", fontWeight: 600 } : undefined}>{r.current_stock}</td>
-                <td className="r mono">{r.avg_daily_sales}</td>
-                <td className="r mono">{r.suggested_qty ? `${r.suggested_qty} unit` : "-"}</td>
-                {shownAi > 0 && <AICells x={ai[r.product_id]} />}
+                <td className="r mono" style={r.current_stock < 0 ? { color: "var(--rf)", fontWeight: 600 } : undefined}>
+                  {r.current_stock}
+                  {r.stock_changed && <div className="sub" style={{ fontSize: 11, fontFamily: "inherit" }}>dihitung saat {r.stock_used}</div>}
+                </td>
+                <td className="r mono">{num(r.forecast_7d)}</td>
+                <td className="r mono" style={{ fontWeight: 600 }}>{r.suggested_order ? `${r.suggested_order} unit` : "-"}</td>
               </tr>
             ))}
-            {!rows.length && <tr><td colSpan={shownAi > 0 ? 9 : 6}>Tidak ada produk pada prioritas ini.</td></tr>}
+            {!d.items.length && <tr><td colSpan={6}>{never ? "Belum ada data. Klik Perbarui dari AI." : "Tidak ada produk pada filter ini."}</td></tr>}
           </tbody>
         </table>
       </div>
-      <Pager page={page} size={50} total={d.total} onPage={setPage} />
-      <div className="sub">{d.note}</div>
-    </>
-  );
-}
-
-function AICells({ x }: { x?: AIRestockItem }) {
-  if (!x) return <><td className="sub">-</td><td /><td /></>;
-  const why = [x.summary, x.forecast_status && FORECAST_STATUS[x.forecast_status], ...x.flags].filter(Boolean).join(" · ");
-  return (
-    <>
-      <td style={{ minWidth: 150 }} title={why}>
-        <Chip tone={aiTone(x.status)}>{x.status}</Chip>
-        <div className="sub" style={{ fontSize: 12, marginTop: 4, maxWidth: 240 }}>
-          {x.tier && `Tier ${x.tier}`}{x.days_left !== null && ` · habis ±${Math.floor(x.days_left)} hari`}
-        </div>
-        {x.summary && <div className="sub" style={{ fontSize: 12, maxWidth: 240 }}>{x.summary}</div>}
-      </td>
-      <td className="r mono">{x.forecast_7d === null ? "-" : x.forecast_7d.toLocaleString("id-ID", { maximumFractionDigits: 1 })}</td>
-      <td className="r mono" style={{ fontWeight: 600 }}>{x.suggested_order ? `${x.suggested_order} unit` : "-"}</td>
+      <Pager page={page} size={PAGE_SIZE} total={d.total} onPage={setPage} />
+      <div className="sub">
+        Usulan beli dalam satuan terkecil dan bukan pesanan otomatis; tetap periksa stok fisik produk yang ditandai perlu diverifikasi.
+        {d.counts["Belum dihitung"] > 0 && ` ${d.counts["Belum dihitung"].toLocaleString("id-ID")} produk belum ada di forecast AI (mis. produk baru) dan akan ikut pada forecast Senin berikutnya.`}
+      </div>
     </>
   );
 }

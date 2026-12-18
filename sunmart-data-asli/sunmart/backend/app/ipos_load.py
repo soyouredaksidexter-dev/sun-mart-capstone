@@ -11,6 +11,7 @@ stok tiap produk = jumlah seluruh riwayatnya (invarian yang sama dengan aplikasi
 from __future__ import annotations
 
 import argparse
+import csv
 import gzip
 from pathlib import Path
 
@@ -55,8 +56,9 @@ TABLES: list[tuple[str, list[str]]] = [
                          "reference_type", "reference_id", "note", "user_id", "created_at"]),
 ]
 
-ALL_TABLES = ("stock_adjustments, stock_opname_items, stock_opnames, goods_receipt_items, "
-              "goods_receipts, sale_items, sales, stock_movements, products, users")
+ALL_TABLES = ("ai_restock, ai_sync, goods_issue_items, goods_issues, "
+              "stock_adjustments, stock_opname_items, stock_opnames, goods_receipt_items, "
+              "goods_receipts, sale_items, sales, stock_movements, products, categories, users")
 
 
 # Kode item IPOS berupa angka 8-14 digit = barcode kemasan (UPC/EAN); kode huruf = barang tanpa barcode.
@@ -84,6 +86,11 @@ def load(reset: bool = False, data_dir: Path = DATA_DIR) -> None:
     raw = engine.raw_connection()
     try:
         cur = raw.cursor()
+        # Master kategori dulu (products.category -> categories.name).
+        with gzip.open(data_dir / "products.csv.gz", "rt", encoding="utf-8") as f:
+            cats = sorted({row["category"] for row in csv.DictReader(f)})
+        cur.executemany("INSERT INTO categories (name) VALUES (%s) ON CONFLICT (name) DO NOTHING",
+                        [(c,) for c in cats])
         for table, cols in TABLES:
             path = data_dir / f"{table}.csv.gz"
             with gzip.open(path, "rb") as f, cur.copy(
@@ -92,7 +99,7 @@ def load(reset: bool = False, data_dir: Path = DATA_DIR) -> None:
                 while chunk := f.read(1 << 20):
                     cp.write(chunk)
             print(f"  {table}: dimuat")
-        for table, _ in [("users", None), *TABLES]:
+        for table, _ in [("users", None), ("categories", None), *TABLES]:
             cur.execute(
                 f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), "
                 f"COALESCE((SELECT max(id) FROM {table}), 1))"

@@ -51,8 +51,9 @@ def require(*roles: Role) -> Callable[..., User]:
 
 CurrentUser = Annotated[User, Depends(current_user)]
 # Hak akses per kelompok endpoint
-StockManager = Annotated[User, Depends(require(Role.pengelola_stok))]
-Cashier = Annotated[User, Depends(require(Role.kasir))]
+# Pemilik boleh melakukan semua pekerjaan kasir dan pengelola stok (revisi tim, Des 2026).
+StockManager = Annotated[User, Depends(require(Role.pengelola_stok, Role.pemilik))]
+Cashier = Annotated[User, Depends(require(Role.kasir, Role.pemilik))]
 StockViewer = Annotated[User, Depends(require(Role.kasir, Role.pengelola_stok, Role.pemilik))]
 HistoryViewer = Annotated[User, Depends(require(Role.pengelola_stok, Role.pemilik))]
 

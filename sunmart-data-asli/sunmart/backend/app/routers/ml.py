@@ -95,7 +95,7 @@ def _last_tx_date(db: DB) -> date | None:  # type: ignore[valid-type]
     return last.astimezone(WIB).date() if last else None
 
 
-def make_window(db, origin: date | None, days: int, horizon: int) -> Window:  # noqa: ANN001
+def make_window(db, origin: date | None, days: int, horizon: int) -> Window:
     origin = origin or _today_wib()
     return Window(
         origin_date=origin,

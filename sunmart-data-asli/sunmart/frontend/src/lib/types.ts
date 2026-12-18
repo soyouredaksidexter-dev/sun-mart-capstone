@@ -1,5 +1,5 @@
 export type Role = "kasir" | "pengelola_stok" | "pemilik";
-export type MovementType = "SALE" | "GOODS_IN" | "ADJUSTMENT" | "INITIAL";
+export type MovementType = "SALE" | "GOODS_IN" | "GOODS_OUT" | "ADJUSTMENT" | "INITIAL";
 export type Priority = "Kritis" | "Segera restock" | "Aman";
 export type StockStatus = "minus" | "menipis" | "aman";
 
@@ -100,15 +100,32 @@ export interface Dashboard {
   total_products: number;
   check_items: CheckItem[];
   restock_items: Recommendation[];
+  ai_origin_date: string | null;
+  ai_not_calculated: number;
 }
 
-/** Hasil model AI tim AE (POST /api/restock/ai). */
-export type AIStatus = "Kritis" | "Segera restock" | "Aman" | "Cek manual";
-export interface AIRestockItem {
+export interface Category {
+  id: number;
+  name: string;
+  description: string | null;
+  product_count: number;
+  active_product_count: number;
+}
+
+/** Rekomendasi restock dari model AI tim AE (GET /api/restock/ai). */
+export type AIStatus = "Kritis" | "Segera restock" | "Cek manual" | "Aman" | "Belum dihitung";
+export interface AIItem {
   product_id: number;
   sku: string;
   name: string;
+  category: string;
   current_stock: number;
+  min_stock: number;
+  stock_used: number | null;
+  stock_changed: boolean;
+  needs_verification: boolean;
+  verification_reasons: string[];
+  status: AIStatus;
   tier: string | null;
   demand_class: string | null;
   forecast_status: string | null;
@@ -116,16 +133,22 @@ export interface AIRestockItem {
   daily_rate: number | null;
   days_left: number | null;
   suggested_order: number | null;
-  status: AIStatus;
   summary: string;
   flags: string[];
+  calculated_at: string | null;
 }
-export interface AIRestockOut {
-  origin_date: string;
-  start_date: string;
+export interface AISync {
+  origin_date: string | null;
   model_version: string | null;
-  generated_at: string | null;
-  is_forecast_outdated: boolean;
+  total: number;
+  done: number;
+  started_at: string | null;
+  finished_at: string | null;
   warning: string | null;
-  items: AIRestockItem[];
+  is_forecast_outdated: boolean;
+  next_offset?: number | null;
+}
+export interface AIPage extends Page<AIItem> {
+  counts: Record<AIStatus, number>;
+  sync: AISync;
 }

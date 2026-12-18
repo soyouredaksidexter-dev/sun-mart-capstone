@@ -1,16 +1,19 @@
 """Produk, stok terkini, barang masuk, stock opname, dan penyesuaian."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query
 from sqlalchemy import Select, func, or_, select
 
 from app.deps import DB, StockManager, StockViewer
 from app.errors import Conflict, NotFound
-from app.models import GoodsReceipt, Product, StockOpname
+from app.models import GoodsIssue, GoodsReceipt, Product, StockOpname
+from app.routers.categories import require_category
 from app.schemas import (
     AdjustmentIn,
     AdjustmentOut,
+    IssueIn,
+    IssueOut,
     OpnameIn,
     OpnameOut,
     Page,
@@ -23,7 +26,7 @@ from app.schemas import (
     StockStatus,
 )
 from app.services import stock as svc
-from app.services.views import opname_out, receipt_out, stock_out
+from app.services.views import issue_out, opname_out, receipt_out, stock_out
 
 router = APIRouter(tags=["inventaris"])
 
@@ -46,11 +49,17 @@ def _search(stmt: Select[tuple[Product]], q: str | None, category: str | None) -
 @router.get("/products", response_model=Page[ProductOut], summary="Daftar produk")
 def list_products(
     db: DB, _: StockManager, q: str | None = None, category: str | None = None,
-    include_inactive: bool = False, page: PageNo = 1, size: Size = 50,
+    include_inactive: bool = False,
+    active: Annotated[Literal["aktif", "nonaktif", "semua"] | None, Query(
+        description="Filter status produk; default aktif")] = None,
+    page: PageNo = 1, size: Size = 50,
 ) -> Page[ProductOut]:
     stmt = _search(select(Product), q, category)
-    if not include_inactive:
+    mode = active or ("semua" if include_inactive else "aktif")
+    if mode == "aktif":
         stmt = stmt.where(Product.is_active.is_(True))
+    elif mode == "nonaktif":
+        stmt = stmt.where(Product.is_active.is_(False))
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     rows = db.scalars(stmt.order_by(Product.name).offset((page - 1) * size).limit(size)).all()
     return Page(items=[ProductOut.model_validate(p) for p in rows], total=total, page=page, size=size)
@@ -58,10 +67,31 @@ def list_products(
 
 @router.post("/products", response_model=ProductOut, status_code=201, summary="Tambah produk")
 def create_product(body: ProductIn, db: DB, user: StockManager) -> ProductOut:
+    require_category(db, body.category)
     p = svc.create_product(
         db, user, sku=body.sku, barcode=body.barcode, name=body.name, category=body.category, price=body.price,
         min_stock=body.min_stock, initial_stock=body.initial_stock,
     )
+    return ProductOut.model_validate(p)
+
+
+@router.get("/products/{product_id}", response_model=ProductOut, summary="Detail produk")
+def get_product(product_id: int, db: DB, _: StockManager) -> ProductOut:
+    p = db.get(Product, product_id)
+    if p is None:
+        raise NotFound("Produk tidak ditemukan.")
+    return ProductOut.model_validate(p)
+
+
+@router.delete("/products/{product_id}", response_model=ProductOut, summary="Hapus (nonaktifkan) produk")
+def delete_product(product_id: int, db: DB, _: StockManager) -> ProductOut:
+    """Produk tidak dihapus permanen karena riwayat stoknya wajib tetap ada (append-only).
+    Produk nonaktif hilang dari kasir & daftar stok; bisa diaktifkan lagi lewat PATCH is_active=true."""
+    p = db.get(Product, product_id)
+    if p is None:
+        raise NotFound("Produk tidak ditemukan.")
+    p.is_active = False
+    db.commit()
     return ProductOut.model_validate(p)
 
 
@@ -73,6 +103,8 @@ def update_product(product_id: int, body: ProductPatch, db: DB, _: StockManager)
     data = body.model_dump(exclude_unset=True)
     if data.get("barcode"):
         svc.check_barcode_free(db, data["barcode"], except_id=p.id)
+    if data.get("category"):
+        require_category(db, data["category"])
     for k, v in data.items():
         if v is None:
             raise Conflict(f"Kolom {k} tidak boleh dikosongkan.")
@@ -120,6 +152,24 @@ def categories(db: DB, _: StockViewer) -> list[str]:
     return list(db.scalars(
         select(Product.category).where(Product.is_active.is_(True)).distinct().order_by(Product.category)
     ))
+
+
+# ---------------------------------------------------------------- barang keluar
+
+
+@router.get("/goods-issues/reasons", response_model=list[str], summary="Pilihan alasan barang keluar")
+def issue_reasons(_: StockManager) -> list[str]:
+    return list(svc.ISSUE_REASONS)
+
+
+@router.post("/goods-issues", response_model=IssueOut, status_code=201, summary="Catat barang keluar")
+def goods_issue(body: IssueIn, db: DB, user: StockManager) -> IssueOut:
+    """Barang keluar selain penjualan kasir (grosir, rusak, retur supplier, dll). Stok berkurang."""
+    gi = svc.issue_goods(db, user, body.reason, [svc.IssueLine(i.product_id, i.qty) for i in body.items],
+                         body.note)
+    gi = db.get(GoodsIssue, gi.id)
+    assert gi is not None
+    return issue_out(db, gi)
 
 
 # ---------------------------------------------------------------- barang masuk

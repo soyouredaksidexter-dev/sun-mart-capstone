@@ -13,6 +13,7 @@ export function wib(iso: string): string {
 export const TYPE_LABEL = {
   SALE: "Penjualan",
   GOODS_IN: "Barang masuk",
+  GOODS_OUT: "Barang keluar",
   ADJUSTMENT: "Penyesuaian",
   INITIAL: "Stok awal",
 } as const;

@@ -14,16 +14,25 @@ export const NAV: Record<Role, [path: string, label: string, icon: IconName][]> 
   pengelola_stok: [
     ["/dashboard", "Dashboard", "dash"],
     ["/produk", "Data produk", "pkg"],
+    ["/kategori", "Kategori", "tag"],
     ["/barang-masuk", "Barang masuk", "dl"],
+    ["/barang-keluar", "Barang keluar", "ul"],
     ["/stok", "Stok terkini", "pkg"],
     ["/opname", "Stock opname", "clip"],
     ["/riwayat", "Riwayat dan transkrip", "hist"],
   ],
+  // Pemilik: semua menu kasir + pengelola stok + rekomendasi restock (revisi tim).
   pemilik: [
     ["/dashboard", "Dashboard", "dash"],
     ["/restock", "Rekomendasi restock", "trend"],
-    ["/riwayat", "Riwayat dan transkrip", "hist"],
+    ["/kasir", "Kasir", "cart"],
+    ["/produk", "Data produk", "pkg"],
+    ["/kategori", "Kategori", "tag"],
+    ["/barang-masuk", "Barang masuk", "dl"],
+    ["/barang-keluar", "Barang keluar", "ul"],
     ["/stok", "Stok terkini", "pkg"],
+    ["/opname", "Stock opname", "clip"],
+    ["/riwayat", "Riwayat dan transkrip", "hist"],
   ],
 };
 

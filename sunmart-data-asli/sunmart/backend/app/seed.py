@@ -102,9 +102,10 @@ def _at(day: date, hour: int, minute: int) -> datetime:
 def _reset(db: Session) -> None:
     db.execute(
         text(
-            "TRUNCATE stock_adjustments, stock_opname_items, stock_opnames, "
+            "TRUNCATE ai_restock, ai_sync, goods_issue_items, goods_issues, "
+            "stock_adjustments, stock_opname_items, stock_opnames, "
             "goods_receipt_items, goods_receipts, sale_items, sales, stock_movements, "
-            "products, users RESTART IDENTITY CASCADE"
+            "products, categories, users RESTART IDENTITY CASCADE"
         )
     )
     db.commit()

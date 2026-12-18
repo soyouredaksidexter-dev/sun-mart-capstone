@@ -9,14 +9,17 @@ Catatan desain:
 """
 
 import enum
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     Enum,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -41,6 +44,7 @@ class MovementType(str, enum.Enum):
     GOODS_IN = "GOODS_IN"
     ADJUSTMENT = "ADJUSTMENT"
     INITIAL = "INITIAL"
+    GOODS_OUT = "GOODS_OUT"
 
 
 class SaleStatus(str, enum.Enum):
@@ -68,6 +72,21 @@ class User(Base):
     name: Mapped[str] = mapped_column(String(100), nullable=False)
 
 
+class Category(Base):
+    """Master kategori. products.category merujuk ke name (ON UPDATE CASCADE):
+    mengganti nama kategori otomatis mengganti kategori semua produknya."""
+
+    __tablename__ = "categories"
+    __table_args__ = (CheckConstraint("length(btrim(name)) > 0", name="ck_categories_name_not_blank"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(60), unique=True, nullable=False)
+    description: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
 class Product(Base):
     __tablename__ = "products"
     __table_args__ = (
@@ -80,7 +99,9 @@ class Product(Base):
     # Barcode di kemasan (UPC/EAN, dibaca alat scan). Kosong untuk barang curah/tanpa barcode.
     barcode: Mapped[str | None] = mapped_column(String(32), unique=True)
     name: Mapped[str] = mapped_column(String(150), nullable=False)
-    category: Mapped[str] = mapped_column(String(60), nullable=False)
+    category: Mapped[str] = mapped_column(
+        String(60), ForeignKey("categories.name", onupdate="CASCADE"), nullable=False
+    )
     price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     min_stock: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     current_stock: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -170,6 +191,32 @@ class GoodsReceiptItem(Base):
     receipt: Mapped[GoodsReceipt] = relationship(back_populates="items")
 
 
+class GoodsIssue(TimestampMixin, Base):
+    """Barang keluar selain penjualan kasir: grosir, rusak, retur ke supplier, dll."""
+
+    __tablename__ = "goods_issues"
+    __table_args__ = (CheckConstraint("length(btrim(reason)) > 0", name="ck_goods_issues_reason_not_blank"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    reason: Mapped[str] = mapped_column(String(40), nullable=False)
+    note: Mapped[str | None] = mapped_column(Text)
+
+    items: Mapped[list["GoodsIssueItem"]] = relationship(back_populates="issue")
+
+
+class GoodsIssueItem(Base):
+    __tablename__ = "goods_issue_items"
+    __table_args__ = (CheckConstraint("qty > 0", name="ck_goods_issue_items_qty_positive"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    issue_id: Mapped[int] = mapped_column(ForeignKey("goods_issues.id", ondelete="CASCADE"), nullable=False)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), nullable=False)
+    qty: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    issue: Mapped[GoodsIssue] = relationship(back_populates="items")
+
+
 class StockOpname(TimestampMixin, Base):
     __tablename__ = "stock_opnames"
 
@@ -210,3 +257,50 @@ class StockAdjustment(TimestampMixin, Base):
     difference: Mapped[int] = mapped_column(Integer, nullable=False)
     reason: Mapped[str] = mapped_column(Text, nullable=False)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+
+
+class AIRestock(Base):
+    """Hasil model AI tim AE per produk: forecast mingguan (GET /forecast) + hitungan restock
+    (POST /restock) memakai stok saat dihitung (stock_used)."""
+
+    __tablename__ = "ai_restock"
+
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), primary_key=True)
+    origin_date: Mapped[date] = mapped_column(Date, nullable=False)
+    tier: Mapped[str | None] = mapped_column(String(4))
+    demand_class: Mapped[str | None] = mapped_column(String(40))
+    forecast_status: Mapped[str | None] = mapped_column(String(40))
+    forecast_7d: Mapped[float | None] = mapped_column(Float)
+    qty_56: Mapped[float | None] = mapped_column(Float)
+    max_weekly_qty_8w: Mapped[float | None] = mapped_column(Float)
+    last_sale_date: Mapped[date | None] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(30), nullable=False)
+    suggested_order: Mapped[int | None] = mapped_column(Integer)
+    daily_rate: Mapped[float | None] = mapped_column(Float)
+    days_left: Mapped[float | None] = mapped_column(Float)
+    safety_stock: Mapped[float | None] = mapped_column(Float)
+    target_stock: Mapped[float | None] = mapped_column(Float)
+    reorder_point: Mapped[float | None] = mapped_column(Float)
+    summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    flags: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    stock_used: Mapped[int] = mapped_column(Integer, nullable=False)
+    calculated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    product: Mapped[Product] = relationship()
+
+
+class AISync(Base):
+    """Satu baris (id=1): status penyalinan forecast AE terakhir."""
+
+    __tablename__ = "ai_sync"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    origin_date: Mapped[date | None] = mapped_column(Date)
+    model_version: Mapped[str | None] = mapped_column(String(60))
+    total: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    done: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    warning: Mapped[str | None] = mapped_column(Text)
+    is_forecast_outdated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    params_used: Mapped[dict | None] = mapped_column(JSON)

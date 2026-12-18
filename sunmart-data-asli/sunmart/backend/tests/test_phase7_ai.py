@@ -1,9 +1,8 @@
-"""Sambungan ke model AI tim AE: POST /forecast lalu POST /restock (server AE ditiru)."""
+"""Restock dari model AI tim AE: GET /forecast (mingguan) -> POST /restock, disimpan di ai_restock."""
 
 import io
 import json
 import urllib.error
-import uuid
 from typing import Any
 
 import pytest
@@ -34,53 +33,94 @@ def ae(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     return fake
 
 
-def _sell(client: TestClient, tokens: H, pid: int, qty: int, n: int) -> None:
-    for _ in range(n):
-        r = client.post("/api/sales", json={"items": [{"product_id": pid, "qty": qty}]},
-                        headers={**tokens["kasir"], "Idempotency-Key": uuid.uuid4().hex})
-        assert r.status_code == 201, r.text
+def _fc(sku: str, f7: float | None, status: str = "ok", tier: str = "A") -> dict:
+    return {"sku_id": sku, "item_name": None, "category": None, "tier": tier, "demand_class": "smooth",
+            "forecast_7d": f7, "status": status, "sold_days_56": 30, "qty_56": (f7 or 0) * 8,
+            "max_weekly_qty_8w": (f7 or 0) * 1.5, "last_sale_date": "2026-12-14"}
 
 
-def test_ai_restock_flow(client: TestClient, tokens: H, make_product, ae: TestClient) -> None:
-    laris = make_product(stock=20)
-    sepi = make_product(stock=50)
-    _sell(client, tokens, laris["id"], 3, 4)
-
-    r = client.post("/api/restock/ai", json={"product_ids": [laris["id"], sepi["id"]]}, headers=tokens["stok"])
-    assert r.status_code == 200, r.text
-    d = r.json()
-    assert d["model_version"] == "tiruan-1"
-    assert (date := d["origin_date"]) and d["start_date"] < date
-    by_id = {i["product_id"]: i for i in d["items"]}
-    assert list(by_id) == [laris["id"], sepi["id"]]  # urutan sesuai permintaan
-    assert by_id[laris["id"]]["current_stock"] == 8 and by_id[laris["id"]]["forecast_7d"] == 1.5
-    assert by_id[sepi["id"]]["status"] == "Cek manual"  # tanpa penjualan
-
-    kind, sent = fake_ae.calls[0]
-    assert kind == "forecast" and sent["history_days"] == 56
-    assert {s["sku_id"] for s in sent["sales"]} == {laris["sku"]} and sum(s["qty"] for s in sent["sales"]) == 12
-    kind, sent = fake_ae.calls[1]
-    assert kind == "restock" and {i["sku_id"] for i in sent["items"]} == {laris["sku"], sepi["sku"]}
-    assert all(i["stock_reliability"] in ("Terverifikasi", "Perlu verifikasi") for i in sent["items"])
-
-    assert client.post("/api/restock/ai", json={"product_ids": [laris["id"]]},
-                       headers=tokens["pemilik"]).status_code == 200
-    assert client.post("/api/restock/ai", json={"product_ids": [laris["id"]]},
-                       headers=tokens["kasir"]).status_code == 403
+def _sync_all(client: TestClient, tokens: H, limit: int) -> list[dict]:
+    steps, offset = [], 0
+    while offset is not None:
+        r = client.post("/api/restock/ai/sync", json={"offset": offset, "limit": limit}, headers=tokens["pemilik"])
+        assert r.status_code == 200, r.text
+        steps.append(r.json())
+        offset = r.json()["next_offset"]
+    return steps
 
 
-def test_ai_restock_validation(client: TestClient, tokens: H, ae: TestClient) -> None:
-    assert client.post("/api/restock/ai", json={"product_ids": []}, headers=tokens["stok"]).status_code == 422
-    assert client.post("/api/restock/ai", json={"product_ids": list(range(1, 22))},
-                       headers=tokens["stok"]).status_code == 422
-    r = client.post("/api/restock/ai", json={"product_ids": [987654321]}, headers=tokens["stok"])
-    assert r.status_code == 404
+def test_sync_list_refresh(client: TestClient, tokens: H, make_product, ae: TestClient) -> None:
+    laris, sedang, baru = make_product(stock=2), make_product(stock=40), make_product(stock=10)
+    fake_ae.STORE.update(origin_date="2026-12-14", model_version="m-2026w51", items=[
+        _fc(laris["sku"], 14.0), _fc(sedang["sku"], 7.0, tier="B"), _fc("SKU-TIDAK-ADA", 3.0),
+        _fc(baru["sku"], None, status="riwayat_kurang", tier="C"),
+    ])
+    steps = _sync_all(client, tokens, limit=2)
+    assert [s["done"] for s in steps] == [2, 4] and steps[-1]["next_offset"] is None
+    assert steps[-1]["origin_date"] == "2026-12-14" and steps[-1]["model_version"] == "m-2026w51"
+    assert steps[-1]["finished_at"] and steps[-1]["params_used"]["lead_time_days"] == 2
+    # GET /forecast dipanggil per halaman, lalu POST /restock untuk halaman itu
+    kinds = [k for k, _ in fake_ae.calls]
+    assert kinds == ["get_forecast", "restock", "get_forecast", "restock"]
+    sent = fake_ae.calls[1][1]["items"]
+    assert {i["sku_id"]: i["current_stock"] for i in sent} == {laris["sku"]: 2, sedang["sku"]: 40}
+
+    page = client.get(f"/api/restock/ai?q={laris['sku']}", headers=tokens["pemilik"]).json()
+    x = page["items"][0]
+    assert x["status"] == "Kritis" and x["suggested_order"] > 0 and x["forecast_7d"] == 14.0
+    assert x["stock_used"] == 2 and x["stock_changed"] is False and x["tier"] == "A"
+    assert page["sync"]["origin_date"] == "2026-12-14"
+    s = client.get(f"/api/restock/ai?q={sedang['sku']}", headers=tokens["pemilik"]).json()["items"][0]
+    assert s["status"] == "Aman"
+    b = client.get(f"/api/restock/ai?q={baru['sku']}", headers=tokens["pemilik"]).json()["items"][0]
+    assert b["status"] == "Cek manual" and b["forecast_status"] == "riwayat_kurang"
+
+    # urutan: Kritis di atas, Belum dihitung paling bawah
+    all_rows = client.get("/api/restock/ai?size=500", headers=tokens["pemilik"]).json()
+    order = {"Kritis": 0, "Segera restock": 1, "Cek manual": 2, "Aman": 3, "Belum dihitung": 4}
+    ranks = [order[i["status"]] for i in all_rows["items"]]
+    assert ranks == sorted(ranks)
+    assert all_rows["counts"]["Kritis"] >= 1 and all_rows["counts"]["Belum dihitung"] >= 1
+    crit = client.get("/api/restock/ai?status=Kritis", headers=tokens["pemilik"]).json()
+    assert all(i["status"] == "Kritis" for i in crit["items"]) and crit["total"] == all_rows["counts"]["Kritis"]
+
+    # dashboard memakai angka AI
+    d = client.get("/api/dashboard?limit=500", headers=tokens["pemilik"]).json()
+    assert d["ai_origin_date"] == "2026-12-14"
+    assert any(r["product_id"] == laris["id"] and r["priority"] == "Kritis" for r in d["restock_items"])
+
+    # stok berubah -> ditandai, lalu hitung ulang hanya produk itu
+    client.post("/api/goods-receipts", json={"items": [{"product_id": sedang["id"], "qty": 5}]},
+                headers=tokens["stok"])
+    changed = client.get(f"/api/restock/ai?q={sedang['sku']}", headers=tokens["pemilik"]).json()["items"][0]
+    assert changed["stock_changed"] is True and changed["current_stock"] == 45
+    fake_ae.calls.clear()
+    r = client.post("/api/restock/ai/refresh", json={"product_ids": [laris["id"], sedang["id"]]},
+                    headers=tokens["pemilik"])
+    assert r.json() == {"updated": 1}
+    assert [i["sku_id"] for i in fake_ae.calls[0][1]["items"]] == [sedang["sku"]]
+    again = client.get(f"/api/restock/ai?q={sedang['sku']}", headers=tokens["pemilik"]).json()["items"][0]
+    assert again["stock_changed"] is False and again["stock_used"] == 45
+
+    # forecast minggu berikutnya: hasil lama yang tidak ada lagi dibuang
+    fake_ae.STORE.update(origin_date="2026-12-21", items=[_fc(laris["sku"], 10.0)])
+    _sync_all(client, tokens, limit=500)
+    gone = client.get(f"/api/restock/ai?q={sedang['sku']}", headers=tokens["pemilik"]).json()["items"][0]
+    assert gone["status"] == "Belum dihitung"
+
+    assert client.get("/api/restock/ai", headers=tokens["kasir"]).status_code == 403
+    assert client.get("/api/restock/ai", headers=tokens["stok"]).status_code == 200
 
 
-def test_ai_not_configured(client: TestClient, tokens: H, make_product, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_sync_without_forecast(client: TestClient, tokens: H, ae: TestClient) -> None:
+    fake_ae.STORE.update(origin_date=None, items=[])
+    r = client.post("/api/restock/ai/sync", json={"offset": 0}, headers=tokens["pemilik"])
+    assert r.status_code == 404 and "belum punya hasil forecast" in r.json()["detail"]
+
+
+def test_ai_not_configured(client: TestClient, tokens: H, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(get_settings(), "ae_api_url", "")
-    p = make_product()
-    r = client.post("/api/restock/ai", json={"product_ids": [p["id"]]}, headers=tokens["stok"])
+    r = client.post("/api/restock/ai/sync", json={"offset": 0}, headers=tokens["pemilik"])
     assert r.status_code == 503 and "belum diatur" in r.json()["detail"]
 
 
@@ -119,3 +159,5 @@ def test_ae_client_errors(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ae_client.urllib.request, "urlopen", lambda req, timeout: Resp(json.dumps(body).encode()))
     with pytest.raises(ae_client.AIUnavailable, match="model belum dilatih"):
         ae_client.call("POST", "/restock", {})
+
+

@@ -60,7 +60,10 @@ export function Dashboard() {
         <div className="card">
           <h2 style={{ fontSize: 18, marginBottom: 4 }}>Perlu restock</h2>
           <div className="sub" style={{ marginBottom: 12 }}>
-            {d.restock_items.length < d.needs_restock ? `${d.restock_items.length} paling mendesak dari ${d.needs_restock.toLocaleString("id-ID")}.` : "Paling mendesak di atas."}
+            {d.ai_origin_date
+              ? `Dari model AI (forecast ${new Date(`${d.ai_origin_date}T00:00:00+07:00`).toLocaleDateString("id-ID", { day: "numeric", month: "long" })}). `
+              : "Belum ada data dari model AI. Buka Rekomendasi restock lalu klik Perbarui dari AI. "}
+            {d.restock_items.length < d.needs_restock ? `${d.restock_items.length} paling mendesak dari ${d.needs_restock.toLocaleString("id-ID")}.` : d.restock_items.length ? "Paling mendesak di atas." : ""}
           </div>
           {d.restock_items.map((r) => (
             <div key={r.product_id} style={{ padding: "12px 0", borderTop: "1px solid var(--bd)" }}>
@@ -78,7 +81,7 @@ export function Dashboard() {
           ))}
           {!d.restock_items.length && (
             <div className="sub" style={{ display: "flex", gap: 8, alignItems: "center" }}>
-              <Icon name="ok" /> Tidak ada produk yang perlu restock.
+              <Icon name="ok" /> {d.ai_origin_date ? "Tidak ada produk yang perlu restock." : "Menunggu data dari model AI."}
             </div>
           )}
         </div>

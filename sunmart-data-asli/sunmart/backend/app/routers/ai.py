@@ -1,142 +1,161 @@
-"""Rekomendasi restock dari model AI tim AE.
+"""Rekomendasi restock dari model AI tim AE (satu-satunya sumber rekomendasi di website).
 
-Alur satu klik "Hitung dengan AI" (per kelompok maks. 20 produk, ±6 detik):
-1. Ambil penjualan harian 56 hari (origin - 55 s.d. origin, WIB) untuk produk yang dipilih.
-2. POST {AE}/forecast  -> perkiraan permintaan 7 hari, tier, kelas permintaan per SKU.
-3. POST {AE}/restock   -> hasil forecast + stok terkini -> usulan beli, status, ringkasan.
-4. Gabungkan dengan data produk kita (product_id, nama) lalu kirim ke website.
+- POST /restock/ai/sync     salin forecast mingguan AE + hitung restock, per halaman (dipanggil berulang).
+- GET  /restock/ai          daftar hasil (urut prioritas, filter status, cari, halaman).
+- POST /restock/ai/refresh  hitung ulang produk yang stoknya berubah sejak dihitung.
+- GET  /restock/ai/status   status sinkron terakhir.
 """
 
-from datetime import date, timedelta
-from typing import Annotated, Any
+from datetime import date, datetime
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import case, func, or_, select
 
 from app.deps import DB, HistoryViewer
-from app.errors import DomainError
-from app.models import Product, Sale, SaleItem, SaleStatus
-from app.routers.ml import _last_tx_date, _today_wib
-from app.services import ae_client
-from app.services.views import needs_verification, wib_range
+from app.models import AIRestock, Product
+from app.services import ai_restock as svc
+from app.services.restock import _reasons
+from app.services.views import needs_verification
 
 router = APIRouter(tags=["AI (model tim AE)"])
 
-HISTORY_DAYS = 56
-MAX_BATCH = 20
+AIStatus = Literal["Kritis", "Segera restock", "Cek manual", "Aman", "Belum dihitung"]
 
 
-class AIRestockIn(BaseModel):
-    product_ids: Annotated[list[int], Field(min_length=1, max_length=MAX_BATCH)]
-    origin_date: date | None = Field(
-        None, description="Tanggal acuan (tanggal klik). Kosong = tanggal transaksi terakhir, atau hari ini.")
+class SyncStatus(BaseModel):
+    origin_date: date | None
+    model_version: str | None
+    total: int
+    done: int
+    started_at: datetime | None
+    finished_at: datetime | None
+    warning: str | None
+    is_forecast_outdated: bool
+    params_used: dict[str, Any] | None
 
 
-class AIRestockItem(BaseModel):
+class SyncIn(BaseModel):
+    offset: int = Field(0, ge=0)
+    limit: int = Field(500, ge=1, le=1000)
+    origin_date: date | None = None
+
+
+class SyncOut(SyncStatus):
+    next_offset: int | None
+
+
+class RefreshIn(BaseModel):
+    product_ids: Annotated[list[int], Field(min_length=1, max_length=200)]
+
+
+class AIItem(BaseModel):
     product_id: int
     sku: str
     name: str
     category: str
     current_stock: int
+    min_stock: int
+    stock_used: int | None
+    stock_changed: bool
+    needs_verification: bool
+    verification_reasons: list[str]
+    status: AIStatus
     tier: str | None
     demand_class: str | None
     forecast_status: str | None
     forecast_7d: float | None
     daily_rate: float | None
     days_left: float | None
-    safety_stock: float | None
-    target_stock: float | None
-    reorder_point: float | None
     suggested_order: int | None
-    status: str
     summary: str
     flags: list[str]
+    calculated_at: datetime | None
 
 
-class AIRestockOut(BaseModel):
-    origin_date: date
-    start_date: date
-    model_version: str | None
-    generated_at: str | None
-    is_forecast_outdated: bool
-    warning: str | None
-    params_used: dict[str, Any] | None
-    items: list[AIRestockItem]
+class AIPage(BaseModel):
+    items: list[AIItem]
+    total: int
+    page: int
+    size: int
+    counts: dict[str, int]
+    sync: SyncStatus
 
 
-def _num(v: Any) -> float | None:
-    return None if v is None else float(v)
+def _status(db: DB) -> SyncStatus:
+    s = svc.state(db)
+    return SyncStatus(origin_date=s.origin_date, model_version=s.model_version, total=s.total, done=s.done,
+                      started_at=s.started_at, finished_at=s.finished_at, warning=s.warning,
+                      is_forecast_outdated=s.is_forecast_outdated, params_used=s.params_used)
 
 
-@router.post("/restock/ai", response_model=AIRestockOut, summary="Rekomendasi restock dari model AI (AE)")
-def ai_restock(body: AIRestockIn, db: DB, _: HistoryViewer) -> AIRestockOut:
-    origin = body.origin_date or _last_tx_date(db) or _today_wib()
-    start = origin - timedelta(days=HISTORY_DAYS - 1)
-    ids = list(dict.fromkeys(body.product_ids))
-    products = {p.id: p for p in db.scalars(select(Product).where(Product.id.in_(ids)))}
-    missing = [i for i in ids if i not in products]
-    if missing:
-        raise DomainError(f"Produk tidak ditemukan: {', '.join(map(str, missing))}.", 404)
-    by_sku = {p.sku: p for p in products.values()}
+@router.get("/restock/ai/status", response_model=SyncStatus, summary="Status sinkron forecast AI")
+def ai_status(db: DB, _: HistoryViewer) -> SyncStatus:
+    return _status(db)
 
-    lo, hi = wib_range(start, origin)
-    day = func.date(func.timezone("Asia/Jakarta", Sale.created_at))
-    rows = db.execute(
-        select(day, Product.sku, func.sum(SaleItem.qty))
-        .select_from(SaleItem).join(Sale, Sale.id == SaleItem.sale_id)
-        .join(Product, Product.id == SaleItem.product_id)
-        .where(Sale.status == SaleStatus.SUCCESS, Sale.created_at >= lo, Sale.created_at < hi,
-               SaleItem.product_id.in_(ids))
-        .group_by(day, Product.sku).order_by(day)
-    ).all()
 
-    forecast = ae_client.call("POST", "/forecast", {
-        "as_of_date": origin.isoformat(),
-        "start_date": start.isoformat(),
-        "history_days": HISTORY_DAYS,
-        "products": [{"sku_id": p.sku, "item_name": p.name, "category": p.category} for p in products.values()],
-        "sales": [{"sku_id": sku, "date": d.isoformat(), "qty": float(q)} for d, sku, q in rows if q and q > 0],
-    }) or {}
-    fc = {f["sku_id"]: f for f in forecast.get("items", []) if f.get("sku_id") in by_sku}
+@router.post("/restock/ai/sync", response_model=SyncOut, summary="Salin forecast AE + hitung restock (1 halaman)")
+def ai_sync(body: SyncIn, db: DB, _: HistoryViewer) -> SyncOut:
+    s = svc.sync_page(db, body.offset, body.limit, body.origin_date)
+    nxt = body.offset + body.limit  # frontend boleh memperkecil limit di tengah jalan
+    st = _status(db)
+    return SyncOut(**st.model_dump(), next_offset=None if s.finished_at else nxt)
 
-    restock_in = []
-    for sku, p in by_sku.items():
-        f = fc.get(sku, {})
-        restock_in.append({
-            "sku_id": sku, "item_name": p.name, "category": p.category,
-            "forecast_7d": f.get("forecast_7d"), "tier": f.get("tier") or "C",
-            "current_stock": p.current_stock,
-            "stock_reliability": "Perlu verifikasi" if needs_verification(p) else "Terverifikasi",
-            "demand_class": f.get("demand_class"), "qty_56": f.get("qty_56"),
-            "max_weekly_qty_8w": f.get("max_weekly_qty_8w"), "status": f.get("status"),
-        })
-    restock = ae_client.call("POST", "/restock", {
-        "origin_date": (forecast.get("origin_date") or origin.isoformat()),
-        "as_of_date": origin.isoformat(),
-        "items": restock_in,
-    }) or {}
 
-    items = []
-    for r in restock.get("items", []):
-        p = by_sku.get(r.get("sku_id"))
-        if p is None:
-            continue
-        f = fc.get(p.sku, {})
-        items.append(AIRestockItem(
-            product_id=p.id, sku=p.sku, name=p.name, category=p.category, current_stock=p.current_stock,
-            tier=r.get("tier") or f.get("tier"), demand_class=f.get("demand_class"),
-            forecast_status=f.get("status"), forecast_7d=_num(r.get("forecast_7d")),
-            daily_rate=_num(r.get("daily_rate")), days_left=_num(r.get("days_left")),
-            safety_stock=_num(r.get("safety_stock")), target_stock=_num(r.get("target_stock")),
-            reorder_point=_num(r.get("reorder_point")),
-            suggested_order=None if r.get("suggested_order") is None else int(r["suggested_order"]),
-            status=r.get("status") or "Cek manual", summary=r.get("summary") or "", flags=r.get("flags") or [],
-        ))
-    order = {pid: i for i, pid in enumerate(ids)}
-    items.sort(key=lambda x: order[x.product_id])
-    return AIRestockOut(
-        origin_date=origin, start_date=start, model_version=forecast.get("model_version"),
-        generated_at=forecast.get("generated_at"), is_forecast_outdated=bool(restock.get("is_forecast_outdated")),
-        warning=restock.get("warning"), params_used=restock.get("params_used"), items=items,
+@router.post("/restock/ai/refresh", summary="Hitung ulang produk yang stoknya berubah")
+def ai_refresh(body: RefreshIn, db: DB, _: HistoryViewer) -> dict[str, int]:
+    return {"updated": svc.refresh(db, body.product_ids)}
+
+
+def ai_query(status: AIStatus | None = None, q: str | None = None):
+    st = func.coalesce(AIRestock.status, "Belum dihitung")
+    order = case(
+        (st == "Kritis", 0), (st == "Segera restock", 1), (st == "Cek manual", 2), (st == "Aman", 3), else_=4,
     )
+    stmt = select(Product, AIRestock).outerjoin(AIRestock, AIRestock.product_id == Product.id).where(
+        Product.is_active.is_(True))
+    if status:
+        stmt = stmt.where(st == status)
+    if q:
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(or_(Product.name.ilike(like), Product.sku.ilike(like), Product.barcode.ilike(like)))
+    return stmt, st, order
+
+
+def item_out(p: Product, r: AIRestock | None) -> AIItem:
+    return AIItem(
+        product_id=p.id, sku=p.sku, name=p.name, category=p.category, current_stock=p.current_stock,
+        min_stock=p.min_stock, stock_used=r.stock_used if r else None,
+        stock_changed=bool(r and r.stock_used != p.current_stock),
+        needs_verification=needs_verification(p), verification_reasons=_reasons(p),
+        status=r.status if r else "Belum dihitung",  # type: ignore[arg-type]
+        tier=r.tier if r else None, demand_class=r.demand_class if r else None,
+        forecast_status=r.forecast_status if r else None, forecast_7d=r.forecast_7d if r else None,
+        daily_rate=r.daily_rate if r else None, days_left=r.days_left if r else None,
+        suggested_order=r.suggested_order if r else None, summary=r.summary if r else "",
+        flags=list(r.flags) if r else [], calculated_at=r.calculated_at if r else None,
+    )
+
+
+def ai_counts(db: DB) -> dict[str, int]:
+    st = func.coalesce(AIRestock.status, "Belum dihitung")
+    rows = db.execute(select(st, func.count()).select_from(Product).outerjoin(
+        AIRestock, AIRestock.product_id == Product.id).where(Product.is_active.is_(True)).group_by(st)).all()
+    out = dict.fromkeys(("Kritis", "Segera restock", "Cek manual", "Aman", "Belum dihitung"), 0)
+    out.update({k: v for k, v in rows})
+    return out
+
+
+@router.get("/restock/ai", response_model=AIPage, summary="Rekomendasi restock dari AI (urut prioritas)")
+def ai_list(
+    db: DB, _: HistoryViewer, status: AIStatus | None = None, q: str | None = None,
+    page: Annotated[int, Query(ge=1)] = 1, size: Annotated[int, Query(ge=1, le=500)] = 50,
+) -> AIPage:
+    stmt, _st, order = ai_query(status, q)
+    total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+    rows = db.execute(stmt.order_by(
+        order, AIRestock.days_left.asc().nulls_last(), AIRestock.forecast_7d.desc().nulls_last(), Product.name,
+    ).offset((page - 1) * size).limit(size)).all()
+    return AIPage(items=[item_out(p, r) for p, r in rows], total=total, page=page, size=size,
+                  counts=ai_counts(db), sync=_status(db))

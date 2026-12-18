@@ -3,7 +3,9 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Layout, NAV } from "./components/Layout";
 import { useAuth } from "./lib/auth";
 import type { Role } from "./lib/types";
+import { BarangKeluar } from "./pages/BarangKeluar";
 import { BarangMasuk } from "./pages/BarangMasuk";
+import { Kategori } from "./pages/Kategori";
 import { Dashboard } from "./pages/Dashboard";
 import { Kasir } from "./pages/Kasir";
 import { Login } from "./pages/Login";
@@ -19,6 +21,8 @@ const PAGES: [path: string, el: ReactNode][] = [
   ["/dashboard", <Dashboard />],
   ["/produk", <Produk />],
   ["/barang-masuk", <BarangMasuk />],
+  ["/barang-keluar", <BarangKeluar />],
+  ["/kategori", <Kategori />],
   ["/opname", <Opname />],
   ["/riwayat", <Riwayat />],
   ["/restock", <Restock />],

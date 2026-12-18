@@ -294,26 +294,42 @@ def test_import_csv(client: TestClient, tokens: H, db: Session) -> None:
 # ---------------------------------------------------------------- RBAC
 
 
-# POST yang hanya menghitung (tidak mengubah data toko): boleh untuk pemilik.
-READ_ONLY_POSTS = {"/api/auth/login", "/api/restock/ai"}
+SALES_PATHS = {"/api/sales"}
 
 
-def _write_routes() -> list[tuple[str, str]]:
+def _write_routes(fake_id: str = "999999999") -> list[tuple[str, str, str]]:
     """Semua endpoint tulis dari skema OpenAPI, jadi endpoint baru otomatis ikut dites."""
     out = []
     for path, ops in app.openapi()["paths"].items():
         for method in ops:
-            if method in ("post", "put", "patch", "delete") and path not in READ_ONLY_POSTS:
-                out.append((method.upper(), path.replace("{product_id}", "1").replace("{kind}", "stock")))
+            if method in ("post", "put", "patch", "delete") and path != "/api/auth/login":
+                url = path.replace("{kind}", "stock")
+                for k in ("{product_id}", "{category_id}", "{opname_id}"):
+                    url = url.replace(k, fake_id)
+                out.append((method.upper(), url, path))
     return out
 
 
-def test_owner_gets_403_on_every_write_endpoint(client: TestClient, tokens: H) -> None:
+def test_owner_can_reach_every_write_endpoint(client: TestClient, tokens: H) -> None:
+    """Pemilik boleh semua aksi kasir dan pengelola stok (id palsu -> 404/422, bukan 403)."""
     routes = _write_routes()
     assert len(routes) >= 7
-    for method, path in routes:
-        r = client.request(method, path, headers={**tokens["pemilik"], "Idempotency-Key": "x"}, json={})
-        assert r.status_code == 403, (method, path, r.status_code)
+    for method, url, _ in routes:
+        if url.startswith("/api/restock/ai"):
+            continue  # memanggil layanan AE; dites terpisah
+        r = client.request(method, url, headers={**tokens["pemilik"], "Idempotency-Key": "x"}, json={})
+        assert r.status_code != 403, (method, url, r.status_code)
+
+
+def test_cashier_and_stock_manager_stay_in_their_lane(client: TestClient, tokens: H) -> None:
+    for method, url, path in _write_routes():
+        if path.startswith("/api/restock/ai"):
+            continue
+        if path in SALES_PATHS:
+            r = client.request(method, url, headers={**tokens["stok"], "Idempotency-Key": "x"}, json={})
+        else:
+            r = client.request(method, url, headers={**tokens["kasir"], "Idempotency-Key": "x"}, json={})
+        assert r.status_code == 403, (method, url, r.status_code)
         assert r.json()["detail"] == "Peran Anda tidak memiliki akses untuk aksi ini."
 
 

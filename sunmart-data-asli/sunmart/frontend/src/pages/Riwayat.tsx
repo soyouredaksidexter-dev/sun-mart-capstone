@@ -5,8 +5,8 @@ import { api, download, qs } from "../lib/api";
 import { TYPE_LABEL, wib } from "../lib/format";
 import type { Movement, MovementType, Page } from "../lib/types";
 
-const TYPES: ("" | MovementType)[] = ["", "SALE", "GOODS_IN", "ADJUSTMENT", "INITIAL"];
-const TONE: Record<MovementType, Tone> = { SALE: "a", GOODS_IN: "g", ADJUSTMENT: "n", INITIAL: "n" };
+const TYPES: ("" | MovementType)[] = ["", "SALE", "GOODS_IN", "GOODS_OUT", "ADJUSTMENT", "INITIAL"];
+const TONE: Record<MovementType, Tone> = { SALE: "a", GOODS_IN: "g", GOODS_OUT: "r", ADJUSTMENT: "n", INITIAL: "n" };
 const SIZE = 50;
 
 /** Tombol "Unduh transkrip": benar-benar mengunduh CSV dari API dengan filter yang sama. */

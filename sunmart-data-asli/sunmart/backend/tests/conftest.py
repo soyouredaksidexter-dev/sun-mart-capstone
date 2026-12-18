@@ -9,12 +9,12 @@ os.environ["DATABASE_URL"] = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+psycopg://sunmart:sunmart@localhost:5432/sunmart_test"
 )
 
-from alembic import command  # noqa: E402
-from alembic.config import Config  # noqa: E402
-from sqlalchemy.orm import Session  # noqa: E402
+from alembic.config import Config
+from sqlalchemy.orm import Session
 
-from app.db import SessionLocal  # noqa: E402
-from app.seed import seed  # noqa: E402
+from alembic import command
+from app.db import SessionLocal
+from app.seed import seed
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -25,6 +25,12 @@ def _migrated_and_seeded() -> None:
     cfg.set_main_option("script_location", os.path.join(HERE, "alembic"))
     command.upgrade(cfg, "head")
     seed(reset=True)
+    from app.services.stock import ensure_category
+
+    with SessionLocal() as s:  # kategori yang dipakai helper tes
+        for name in ("Tes", "Minuman"):
+            ensure_category(s, name)
+        s.commit()
 
 
 @pytest.fixture
@@ -39,12 +45,12 @@ def db() -> Iterator[Session]:
 
 # ---------------------------------------------------------------- helper API (Fase 2)
 
-import itertools  # noqa: E402
-import uuid  # noqa: E402
+import itertools
+import uuid
 
-from fastapi.testclient import TestClient  # noqa: E402
+from fastapi.testclient import TestClient
 
-from app.main import app  # noqa: E402
+from app.main import app
 
 _counter = itertools.count(1)
 
@@ -69,7 +75,7 @@ def tokens(client: TestClient) -> dict[str, dict[str, str]]:
 
 
 @pytest.fixture
-def make_product(client: TestClient, tokens: dict[str, dict[str, str]]):  # noqa: ANN201
+def make_product(client: TestClient, tokens: dict[str, dict[str, str]]):
     """Buat produk baru yang terisolasi untuk satu tes."""
 
     def _make(stock: int = 10, min_stock: int = 5, price: int = 10000) -> dict:

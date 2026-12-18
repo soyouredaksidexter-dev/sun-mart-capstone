@@ -58,7 +58,7 @@ def _rec(client: TestClient, tokens: H, pid: int) -> dict:
 
 
 def test_recommendation_changes_after_stock_correction(
-    client: TestClient, tokens: H, make_product  # noqa: ANN001
+    client: TestClient, tokens: H, make_product
 ) -> None:
     p = make_product(stock=100, min_stock=5)
     _sell(client, tokens, p["id"], 56)  # 56 / 28 hari = 2 per hari; sisa 44 -> 22 hari
@@ -84,7 +84,7 @@ def test_recommendation_changes_after_stock_correction(
     assert not after["needs_verification"]
 
 
-def test_verification_flag_rules(client: TestClient, tokens: H, make_product) -> None:  # noqa: ANN001
+def test_verification_flag_rules(client: TestClient, tokens: H, make_product) -> None:
     p = make_product(stock=10)
     assert _rec(client, tokens, p["id"])["needs_verification"]  # belum opname
     client.post("/api/opnames", headers=tokens["stok"],
@@ -112,9 +112,12 @@ def test_recommendations_sorted_filtered_and_show_assumptions(client: TestClient
 def test_dashboard_consistent_with_recommendations(client: TestClient, tokens: H) -> None:
     d = client.get("/api/dashboard?limit=500", headers=tokens["pemilik"]).json()
     recs = client.get("/api/restock-recommendations?size=500", headers=tokens["pemilik"]).json()
+    ai = client.get("/api/restock/ai?size=1", headers=tokens["pemilik"]).json()
     assert d["total_products"] == recs["total"]
-    assert d["needs_restock"] == recs["counts"]["Kritis"] + recs["counts"]["Segera restock"]
-    assert d["stock_safe"] == recs["counts"]["Aman"]
+    # angka restock dashboard = hasil model AI (revisi tim)
+    assert d["needs_restock"] == ai["counts"]["Kritis"] + ai["counts"]["Segera restock"]
+    assert d["stock_safe"] == ai["counts"]["Aman"]
+    assert d["ai_not_calculated"] == ai["counts"]["Belum dihitung"]
     assert d["needs_check"] == len(d["check_items"]) == sum(i["needs_verification"] for i in recs["items"])
     # kasus uji seed ikut muncul
     names = {i["name"]: i for i in d["check_items"]}

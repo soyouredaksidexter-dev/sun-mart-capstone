@@ -115,7 +115,7 @@ def run_import(db: Session, user: User, kind: Kind, content: str, source: str) -
     return res
 
 
-def _products(db, user, rows, by_sku, res: ImportResult, source: str) -> None:  # noqa: ANN001
+def _products(db, user, rows, by_sku, res: ImportResult, source: str) -> None:
     for n, r in enumerate(rows, start=2):
         try:
             price, mn = _number(r["price"]), _int(r["min_stock"])
@@ -132,12 +132,13 @@ def _products(db, user, rows, by_sku, res: ImportResult, source: str) -> None:  
             by_sku[p.sku] = p
             res.created += 1
         else:
+            svc.ensure_category(db, r["category"])
             p.name, p.category, p.price, p.min_stock = r["name"], r["category"], price, mn
             db.commit()
             res.updated += 1
 
 
-def _stock(db, user, rows, by_sku, res: ImportResult, source: str) -> None:  # noqa: ANN001
+def _stock(db, user, rows, by_sku, res: ImportResult, source: str) -> None:
     for n, r in enumerate(rows, start=2):
         p = by_sku.get(r.get("sku", ""))
         if p is None:
@@ -154,7 +155,7 @@ def _stock(db, user, rows, by_sku, res: ImportResult, source: str) -> None:  # n
             res.skipped += 1
 
 
-def _sales(db, user, rows, by_sku, res: ImportResult, source: str) -> None:  # noqa: ANN001
+def _sales(db, user, rows, by_sku, res: ImportResult, source: str) -> None:
     groups: dict[str, list[tuple[datetime, Product, int, Decimal]]] = defaultdict(list)
     for n, r in enumerate(rows, start=2):
         p = by_sku.get(r.get("sku", ""))

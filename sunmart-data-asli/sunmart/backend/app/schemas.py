@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Generic, Literal, TypeVar
 
@@ -152,6 +152,60 @@ class ReceiptOut(BaseModel):
     items: list[ReceiptItemOut]
 
 
+# ---------------------------------------------------------------- barang keluar
+
+
+class IssueItemIn(BaseModel):
+    product_id: int
+    qty: int = Field(gt=0)
+
+
+class IssueIn(BaseModel):
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] | None = None
+    items: list[IssueItemIn] = Field(min_length=1)
+
+
+class IssueItemOut(BaseModel):
+    product_id: int
+    name: str
+    qty: int
+    stock_after: int
+
+
+class IssueOut(BaseModel):
+    id: int
+    created_at: datetime
+    user: str
+    reason: str
+    note: str | None
+    items: list[IssueItemOut]
+
+
+# ---------------------------------------------------------------- kategori
+
+CategoryName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+CategoryDesc = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
+
+
+class CategoryIn(BaseModel):
+    name: CategoryName
+    description: CategoryDesc | None = None
+
+
+class CategoryPatch(BaseModel):
+    name: CategoryName | None = None
+    description: CategoryDesc | None = None
+
+
+class CategoryOut(BaseModel):
+    id: int
+    name: str
+    description: str | None
+    product_count: int
+    active_product_count: int
+
+
 # ---------------------------------------------------------------- opname & penyesuaian
 
 
@@ -282,3 +336,6 @@ class DashboardOut(BaseModel):
     total_products: int
     check_items: list[CheckItem]
     restock_items: list[RecommendationOut]
+    # Sumber angka restock: hasil model AI tim AE (tabel ai_restock). None = belum pernah disinkron.
+    ai_origin_date: date | None = None
+    ai_not_calculated: int = 0

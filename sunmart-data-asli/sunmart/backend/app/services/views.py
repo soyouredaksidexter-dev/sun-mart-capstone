@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import (
+    GoodsIssue,
     GoodsReceipt,
     Product,
     Sale,
@@ -15,6 +16,8 @@ from app.models import (
     User,
 )
 from app.schemas import (
+    IssueItemOut,
+    IssueOut,
     OpnameItemOut,
     OpnameOut,
     ReceiptItemOut,
@@ -102,6 +105,19 @@ def receipt_out(db: Session, gr: GoodsReceipt) -> ReceiptOut:
         ))
     return ReceiptOut(id=gr.id, created_at=gr.created_at, user=user.name if user else "-",
                       items=items)
+
+
+def issue_out(db: Session, gi: GoodsIssue) -> IssueOut:
+    after = _stock_after(db, "goods_issue", gi.id)
+    user = db.get(User, gi.user_id)
+    items = []
+    for it in gi.items:
+        p = db.get(Product, it.product_id)
+        assert p is not None
+        items.append(IssueItemOut(product_id=p.id, name=p.name, qty=it.qty,
+                                  stock_after=after.get(p.id, p.current_stock)))
+    return IssueOut(id=gi.id, created_at=gi.created_at, user=user.name if user else "-",
+                    reason=gi.reason, note=gi.note, items=items)
 
 
 def opname_out(db: Session, op: StockOpname) -> OpnameOut:

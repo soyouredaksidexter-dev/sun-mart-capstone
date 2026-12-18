@@ -24,6 +24,9 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.errors import Conflict, DomainError, NotFound
 from app.models import (
+    Category,
+    GoodsIssue,
+    GoodsIssueItem,
     GoodsReceipt,
     GoodsReceiptItem,
     MovementType,
@@ -108,6 +111,7 @@ def create_product(
 ) -> Product:
     at = _now(at)
     check_barcode_free(db, barcode)
+    ensure_category(db, category)
     sku = sku or barcode  # seperti data IPOS: kode produk = barcode bila tidak diisi
     with _tx(db):
         p = Product(
@@ -124,6 +128,16 @@ def create_product(
         if initial_stock:
             _move(db, p, MovementType.INITIAL, initial_stock, user, at, "product", p.id, "Stok awal")
     return p
+
+
+def ensure_category(db: Session, name: str) -> Category:
+    """Kategori dari impor/seed dibuat otomatis bila belum ada di master."""
+    c = db.scalar(select(Category).where(Category.name == name))
+    if c is None:
+        c = Category(name=name)
+        db.add(c)
+        db.flush()
+    return c
 
 
 def check_barcode_free(db: Session, barcode: str | None, except_id: int | None = None) -> None:
@@ -263,6 +277,57 @@ def receive_goods(
             _move(db, p, MovementType.GOODS_IN, ln.qty, user, at, "goods_receipt", gr.id,
                   ln.supplier_note)
     return gr
+
+
+# ---------------------------------------------------------------- barang keluar
+
+ISSUE_REASONS = ("Penjualan grosir", "Rusak/kedaluwarsa", "Retur ke supplier", "Pemakaian sendiri", "Lainnya")
+
+
+@dataclass(frozen=True)
+class IssueLine:
+    product_id: int
+    qty: int
+
+
+def issue_goods(
+    db: Session, user: User, reason: str, lines: list[IssueLine], note: str | None = None,
+    at: datetime | None = None,
+) -> GoodsIssue:
+    """Barang keluar non-kasir. Ditolak bila melebihi stok sistem (cek dulu lewat opname)."""
+    at = _now(at)
+    reason = (reason or "").strip()
+    if reason not in ISSUE_REASONS:
+        raise DomainError(f"Alasan barang keluar harus salah satu dari: {', '.join(ISSUE_REASONS)}.")
+    if reason == "Lainnya" and not (note or "").strip():
+        raise DomainError("Untuk alasan Lainnya, keterangan wajib diisi.")
+    if not lines:
+        raise DomainError("Daftar barang keluar kosong.")
+    if any(ln.qty <= 0 for ln in lines):
+        raise DomainError("Jumlah barang keluar harus lebih dari 0.")
+    with _tx(db):
+        products = _lock(db, (ln.product_id for ln in lines))
+        need: dict[int, int] = {}
+        for ln in lines:
+            need[ln.product_id] = need.get(ln.product_id, 0) + ln.qty
+        for pid, qty in need.items():
+            p = products[pid]
+            if not p.is_active:
+                raise Conflict(f"Produk {p.name} sudah nonaktif.")
+            if qty > p.current_stock:
+                raise Conflict(
+                    f"Stok {p.name} di sistem hanya {p.current_stock}, tidak cukup untuk keluar {qty}. "
+                    "Lakukan stock opname bila stok fisik berbeda."
+                )
+        gi = GoodsIssue(user_id=user.id, reason=reason, note=(note or "").strip() or None, created_at=at)
+        db.add(gi)
+        db.flush()
+        text = reason + (f" - {gi.note}" if gi.note else "")
+        for ln in lines:
+            db.add(GoodsIssueItem(issue_id=gi.id, product_id=ln.product_id, qty=ln.qty))
+            _move(db, products[ln.product_id], MovementType.GOODS_OUT, -ln.qty, user, at,
+                  "goods_issue", gi.id, text)
+    return gi
 
 
 # ---------------------------------------------------------------- stock opname
