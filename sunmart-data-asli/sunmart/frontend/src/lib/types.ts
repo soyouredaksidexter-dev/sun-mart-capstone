@@ -153,6 +153,7 @@ export interface AISync {
   warning: string | null;
   is_forecast_outdated: boolean;
   next_offset?: number | null;
+  timings?: { forecast?: number; restock?: number; simpan?: number };
 }
 export interface AIPage extends Page<AIItem> {
   counts: Record<AIStatus, number>;

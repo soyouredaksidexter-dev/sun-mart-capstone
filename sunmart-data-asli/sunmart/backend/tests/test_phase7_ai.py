@@ -161,3 +161,46 @@ def test_ae_client_errors(monkeypatch: pytest.MonkeyPatch) -> None:
         ae_client.call("POST", "/restock", {})
 
 
+
+
+def test_sync_query_count_does_not_grow_with_products(
+    client: TestClient, tokens: H, make_product, ae: TestClient,
+) -> None:
+    """Satu tahap sinkron harus memakai jumlah kueri tetap, bukan satu kueri per produk
+    (tiap kueri ke Neon menyeberang jaringan; 500 kueri per tahap = sinkron 40-50 menit)."""
+    from sqlalchemy import event
+
+    from app.db import engine
+
+    prods = [make_product(stock=5) for _ in range(40)]
+    fake_ae.STORE.update(origin_date="2026-12-14", model_version="m", items=[_fc(p["sku"], 7.0) for p in prods])
+    count = {"n": 0}
+
+    def on_exec(*_: object, **__: object) -> None:
+        count["n"] += 1
+
+    event.listen(engine, "before_cursor_execute", on_exec)
+    try:
+        for _ in range(2):  # pertama menyisipkan hasil baru, kedua memperbarui
+            count["n"] = 0
+            r = client.post("/api/restock/ai/sync", json={"offset": 0, "limit": 500}, headers=tokens["pemilik"])
+            assert r.status_code == 200, r.text
+            assert count["n"] <= 15, count["n"]  # sebelumnya: 40 produk -> 40+ kueri
+            assert set(r.json()["timings"]) == {"forecast", "restock", "simpan"}
+    finally:
+        event.remove(engine, "before_cursor_execute", on_exec)
+
+
+def test_forecast_sync_then_sync(client: TestClient, tokens: H, make_product, ae: TestClient) -> None:
+    """Tombol Perbarui dari AI: POST /forecast/sync dulu (as_of_date saja), lalu GET /forecast + POST /restock."""
+    p = make_product(stock=3)
+    fake_ae.STORE.update(origin_date="2026-12-14", model_version="m", items=[_fc(p["sku"], 14.0)])
+    r = client.post("/api/restock/ai/forecast", json={"as_of_date": "2026-12-19"}, headers=tokens["pemilik"])
+    assert r.status_code == 200, r.text
+    assert r.json()["as_of_date"] == "2026-12-19" and r.json()["result"]["saved_to_store"] is True
+    assert fake_ae.calls[-1] == ("forecast_sync", {"as_of_date": "2026-12-19"})
+    s = client.post("/api/restock/ai/sync", json={"offset": 0, "limit": 1000}, headers=tokens["pemilik"]).json()
+    assert s["origin_date"] == "2026-12-19"  # forecast baru yang dipakai
+    today = client.post("/api/restock/ai/forecast", json={}, headers=tokens["pemilik"]).json()
+    assert len(today["as_of_date"]) == 10  # default: hari ini WIB
+    assert client.post("/api/restock/ai/forecast", json={}, headers=tokens["kasir"]).status_code == 403

@@ -59,6 +59,19 @@ def get_forecast(origin_date: date | None = None, limit: int = 100, offset: int 
                "total": len(items), "items": items[offset:offset + limit]})
 
 
+class SyncReq(BaseModel):
+    as_of_date: date
+
+
+@app.post("/forecast/sync")
+def forecast_sync(body: SyncReq, x_api_key: str | None = Header(None)) -> dict:
+    """Tiruan: AE menarik /api/ml/* lalu menyimpan forecast baru ber-origin as_of_date."""
+    check(x_api_key)
+    calls.append(("forecast_sync", body.model_dump(mode="json")))
+    STORE["origin_date"] = str(body.as_of_date)
+    return ok({"origin_date": str(body.as_of_date), "total": len(STORE["items"]), "saved_to_store": True})
+
+
 @app.post("/forecast")
 def forecast(body: ForecastReq, x_api_key: str | None = Header(None)) -> dict:
     check(x_api_key)

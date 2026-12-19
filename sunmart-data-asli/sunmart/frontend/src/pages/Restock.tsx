@@ -14,7 +14,7 @@ const FORECAST_STATUS: Record<string, string> = {
   tidak_laku_30_hari: "tidak laku 30 hari",
 };
 const PAGE_SIZE = 50;
-const SYNC_STEP = 500;
+const SYNC_STEP = 1000; // batas GET /forecast AE: limit maksimal 1000
 const num = (v: number | null, d = 1) => (v === null ? "-" : v.toLocaleString("id-ID", { maximumFractionDigits: d }));
 const day = (iso: string | null) =>
   iso ? new Date(`${iso}T00:00:00+07:00`).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : "-";
@@ -27,7 +27,7 @@ export function Restock() {
   const [q, setQ] = useState("");
   const dq = useDebounced(q);
   const [page, setPage] = useState(1);
-  const [sync, setSync] = useState<{ done: number; total: number } | null>(null);
+  const [sync, setSync] = useState<{ stage: "forecast" | "restock"; done: number; total: number; t?: AISync["timings"] } | null>(null);
   const stop = useRef(false);
   const tried = useRef(new Set<number>());
 
@@ -49,7 +49,16 @@ export function Restock() {
 
   const runSync = async () => {
     stop.current = false;
-    setSync({ done: 0, total: 0 });
+    // 1. Minta AE menghitung forecast terbaru dari data penjualan kita (POST /forecast/sync, ±30 detik).
+    setSync({ stage: "forecast", done: 0, total: 0 });
+    try {
+      await api<{ seconds: number }>("/restock/ai/forecast", { body: {} });
+    } catch (e) {
+      toast(`Forecast terbaru gagal dihitung (${e instanceof Error ? e.message : "galat"}). Memakai forecast terakhir.`, "err");
+    }
+    if (stop.current) { setSync(null); return; }
+    // 2. Ambil forecast lalu hitung restock dengan stok terkini, per 1.000 produk.
+    setSync({ stage: "restock", done: 0, total: 0 });
     try {
       let offset: number | null | undefined = 0;
       let step = SYNC_STEP;
@@ -62,7 +71,7 @@ export function Restock() {
           if (e instanceof ApiError && e.status === 504 && step > 50) { step = Math.floor(step / 2); continue; }
           throw e;
         }
-        setSync({ done: r.done, total: r.total });
+        setSync({ stage: "restock", done: r.done, total: r.total, t: r.timings });
         offset = r.next_offset === null || r.next_offset === undefined ? null : offset + step;
       }
       tried.current.clear();
@@ -84,7 +93,7 @@ export function Restock() {
   return (
     <>
       <Head title="Rekomendasi restock"
-        sub="Dari model AI tim AE: perkiraan penjualan 7 hari ke depan (dihitung tiap Senin pukul 06.00) dibandingkan dengan stok terkini, lalu diberi prioritas dan usulan jumlah beli." />
+        sub="Dari model AI tim AE: perkiraan penjualan 7 hari ke depan (otomatis tiap Senin pukul 06.00, atau saat tombol Perbarui dari AI diklik) dibandingkan dengan stok terkini, lalu diberi prioritas dan usulan jumlah beli." />
 
       <div className="card">
         <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap", justifyContent: "space-between" }}>
@@ -92,7 +101,7 @@ export function Restock() {
             <h2 style={{ fontSize: 18, marginBottom: 6 }}>{never ? "Belum ada data dari AI" : `Forecast ${day(s.origin_date)}`}</h2>
             <div className="sub" style={{ margin: 0 }}>
               {never
-                ? "Klik Perbarui dari AI untuk mengambil hasil forecast terbaru dari tim AE (sekitar 1 menit untuk 10.000 produk)."
+                ? "Klik Perbarui dari AI: model AI menghitung forecast dari data penjualan terbaru, lalu prioritas restock dihitung dengan stok terkini."
                 : <>
                   {s.total.toLocaleString("id-ID")} produk di-forecast{s.model_version ? ` · model ${s.model_version}` : ""}
                   {s.finished_at ? ` · diperbarui ${wib(s.finished_at)}` : ` · pembaruan terakhir belum selesai (${s.done}/${s.total})`}
@@ -107,9 +116,16 @@ export function Restock() {
         {sync && (
           <div style={{ marginTop: 14 }}>
             <div className="sub" style={{ marginBottom: 6 }}>
-              Mengambil forecast dan menghitung restock… {sync.done.toLocaleString("id-ID")}{sync.total ? ` dari ${sync.total.toLocaleString("id-ID")}` : ""} produk
+              {sync.stage === "forecast"
+                ? "Langkah 1 dari 2: model AI menghitung forecast terbaru dari data penjualan (sekitar 30 detik)…"
+                : `Langkah 2 dari 2: menghitung restock dengan stok terkini… ${sync.done.toLocaleString("id-ID")}${sync.total ? ` dari ${sync.total.toLocaleString("id-ID")}` : ""} produk`}
             </div>
-            <Bar pct={sync.total ? (sync.done / sync.total) * 100 + 2 : 2} color="#15803D" />
+            <Bar pct={sync.stage === "forecast" ? 4 : sync.total ? (sync.done / sync.total) * 100 + 2 : 2} color="#15803D" />
+            {sync.t && (
+              <div className="sub" style={{ fontSize: 12, marginTop: 6 }}>
+                Tahap terakhir: forecast {num(sync.t.forecast ?? null, 2)} dtk · restock {num(sync.t.restock ?? null, 2)} dtk · simpan {num(sync.t.simpan ?? null, 2)} dtk
+              </div>
+            )}
           </div>
         )}
       </div>

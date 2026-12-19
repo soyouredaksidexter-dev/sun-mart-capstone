@@ -15,6 +15,7 @@ from sqlalchemy import case, func, or_, select
 
 from app.deps import DB, HistoryViewer
 from app.models import AIRestock, Product
+from app.routers.ml import _today_wib
 from app.services import ai_restock as svc
 from app.services.restock import _reasons
 from app.services.views import needs_verification
@@ -44,6 +45,18 @@ class SyncIn(BaseModel):
 
 class SyncOut(SyncStatus):
     next_offset: int | None
+    timings: dict[str, float] = Field(
+        default_factory=dict, description="Lama tiap bagian tahap ini (detik): forecast, restock, simpan")
+
+
+class ForecastIn(BaseModel):
+    as_of_date: date | None = Field(None, description="Tanggal acuan forecast. Kosong = hari ini (WIB).")
+
+
+class ForecastOut(BaseModel):
+    as_of_date: date
+    seconds: float
+    result: dict[str, Any]
 
 
 class RefreshIn(BaseModel):
@@ -97,10 +110,22 @@ def ai_status(db: DB, _: HistoryViewer) -> SyncStatus:
 
 @router.post("/restock/ai/sync", response_model=SyncOut, summary="Salin forecast AE + hitung restock (1 halaman)")
 def ai_sync(body: SyncIn, db: DB, _: HistoryViewer) -> SyncOut:
-    s = svc.sync_page(db, body.offset, body.limit, body.origin_date)
+    timings: dict[str, float] = {}
+    s = svc.sync_page(db, body.offset, body.limit, body.origin_date, timings)
     nxt = body.offset + body.limit  # frontend boleh memperkecil limit di tengah jalan
     st = _status(db)
-    return SyncOut(**st.model_dump(), next_offset=None if s.finished_at else nxt)
+    return SyncOut(**st.model_dump(), next_offset=None if s.finished_at else nxt,
+                   timings={k: round(v, 2) for k, v in timings.items()})
+
+
+@router.post("/restock/ai/forecast", response_model=ForecastOut,
+             summary="Minta AE menghitung forecast terbaru (POST /forecast/sync)")
+def ai_forecast(body: ForecastIn, _: HistoryViewer) -> ForecastOut:
+    """Langkah pertama tombol "Perbarui dari AI": AE mengambil data penjualan terbaru dari
+    /api/ml/* lalu menghitung forecast. Setelah itu website menjalankan /restock/ai/sync."""
+    as_of = body.as_of_date or _today_wib()
+    result, took = svc.run_forecast(as_of)
+    return ForecastOut(as_of_date=as_of, seconds=round(took, 1), result=result)
 
 
 @router.post("/restock/ai/refresh", summary="Hitung ulang produk yang stoknya berubah")
