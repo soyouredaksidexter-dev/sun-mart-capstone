@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { Bar, Chip, ErrorBox, Icon, Loading, Tile } from "../components/ui";
 import { DownloadButton } from "./Riwayat";
 import { api } from "../lib/api";
@@ -6,6 +7,7 @@ import { useAuth } from "../lib/auth";
 import { ROLE_LABEL } from "../lib/format";
 import type { CheckItem, Dashboard as D } from "../lib/types";
 import { prioTone } from "./Restock";
+import { SalesAnalytics } from "./Analisis";
 
 function checkChip(i: CheckItem) {
   if (i.current_stock < 0) return <Chip tone="r">Stok minus</Chip>;
@@ -16,6 +18,8 @@ function checkChip(i: CheckItem) {
 
 export function Dashboard() {
   const { user } = useAuth();
+  const [tab, setTab] = useState<"stok" | "analisis">("stok");
+  const owner = user?.role === "pemilik";
   const q = useQuery({ queryKey: ["dashboard"], queryFn: () => api<D>("/dashboard") });
   if (q.isLoading) return <Loading what="dashboard" />;
   if (q.isError || !q.data) return <ErrorBox error={q.error} />;
@@ -32,6 +36,18 @@ export function Dashboard() {
         </div>
         <DownloadButton variant="w" />
       </div>
+      {/* Pemilik: dua tab supaya ringkasan stok dan analisis penjualan tidak ditumpuk. */}
+      {owner && (
+        <div className="tabs" role="tablist" aria-label="Isi dashboard">
+          <button role="tab" aria-selected={tab === "stok"} className={tab === "stok" ? "on" : ""} onClick={() => setTab("stok")}>
+            <Icon name="dash" size={18} /> Ringkasan stok
+          </button>
+          <button role="tab" aria-selected={tab === "analisis"} className={tab === "analisis" ? "on" : ""} onClick={() => setTab("analisis")}>
+            <Icon name="chart" size={18} /> Analisis penjualan
+          </button>
+        </div>
+      )}
+      {owner && tab === "analisis" ? <SalesAnalytics /> : (<>
       <div className="g3">
         <Tile icon="warn" bg="#FEF3C7" fg="#92400E" label="Perlu diperiksa" value={d.needs_check} />
         <Tile icon="trend" bg="#FEE2E2" fg="#991B1B" label="Perlu restock" value={d.needs_restock} />
@@ -86,6 +102,7 @@ export function Dashboard() {
           )}
         </div>
       </div>
+      </>)}
     </>
   );
 }

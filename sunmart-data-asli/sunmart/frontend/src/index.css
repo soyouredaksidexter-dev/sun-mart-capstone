@@ -6,6 +6,7 @@
 :root {
   --bg: #F6FAF7; --card: #fff; --bd: #E4EDE7; --tx: #0F172A; --mu: #475569; --soft: #F3F8F4;
   --gt: #15803D; --rb: #FEF2F2; --rf: #991B1B; --ab: #FFFBEB; --af: #92400E; --gb: #ECFDF5;
+  --s1: #257de0; --s2: #f47230;
   --gf: #065F46; --sh: 0 1px 2px rgba(15,23,42,.06), 0 8px 24px rgba(15,23,42,.04);
   padding-top: env(safe-area-inset-top, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px);
@@ -14,7 +15,7 @@
   :root {
     --bg: #0B1410; --card: #111C16; --bd: #1F3027; --tx: #E8F1EB; --mu: #A3B5AA; --soft: #16241C;
     --gt: #4ADE80; --rb: #3B1212; --rf: #FCA5A5; --ab: #3A2A0A; --af: #FCD34D; --gb: #0F2E1F;
-    --gf: #86EFAC; --sh: none;
+    --gf: #86EFAC; --sh: none; --s1: #338ced; --s2: #e76624;
   }
 }
 
@@ -148,3 +149,24 @@ td { padding: 12px 14px; border-top: 1px solid var(--bd); vertical-align: middle
   caret-color: var(--tx);
   transition: background-color 9999s ease-out 0s;
 }
+
+/* ---- Analisis penjualan (pemilik) ---- */
+.g4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 20px; }
+@media (max-width: 520px) { .g4 { gap: 12px; } .g4 .card { padding: 14px !important; } .g4 .card > div:nth-child(2) { font-size: 20px !important; } }
+.an-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: flex-start; margin-bottom: 12px; }
+.an-row { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--bd); }
+.an-rank { width: 22px; color: var(--mu); font-size: 12px; text-align: right; flex: none; }
+.an-name { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 6px; }
+.an-bar { height: 8px; border-radius: 4px; background: var(--soft); display: flex; gap: 2px; overflow: hidden; }
+.an-bar > i { display: block; height: 100%; border-radius: 4px; background: var(--gt); min-width: 4px; }
+.an-key { display: inline-flex; align-items: center; gap: 6px; color: var(--mu); }
+.an-key > i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.an-tip { position: absolute; transform: translateX(-50%); background: var(--card); border: 1px solid var(--bd);
+  border-radius: 10px; padding: 8px 12px; font-size: 12px; line-height: 1.6; box-shadow: 0 8px 24px rgba(15,23,42,.12);
+  pointer-events: none; white-space: nowrap; z-index: 2; }
+.tabs { display: inline-flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--card); border: 1px solid var(--bd);
+  align-self: flex-start; max-width: 100%; overflow-x: auto; }
+.tabs button { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px; border: 0; border-radius: 9px;
+  background: none; color: var(--mu); font-weight: 600; cursor: pointer; white-space: nowrap; }
+.tabs button:hover { color: var(--tx); }
+.tabs button.on { background: #15803D; color: #fff; }

@@ -56,6 +56,7 @@ StockManager = Annotated[User, Depends(require(Role.pengelola_stok, Role.pemilik
 Cashier = Annotated[User, Depends(require(Role.kasir, Role.pemilik))]
 StockViewer = Annotated[User, Depends(require(Role.kasir, Role.pengelola_stok, Role.pemilik))]
 HistoryViewer = Annotated[User, Depends(require(Role.pengelola_stok, Role.pemilik))]
+Owner = Annotated[User, Depends(require(Role.pemilik))]
 
 
 def ml_access(

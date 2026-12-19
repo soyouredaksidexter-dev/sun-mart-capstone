@@ -21,7 +21,7 @@ export const NAV: Record<Role, [path: string, label: string, icon: IconName][]> 
     ["/opname", "Stock opname", "clip"],
     ["/riwayat", "Riwayat dan transkrip", "hist"],
   ],
-  // Pemilik: semua menu kasir + pengelola stok + rekomendasi restock (revisi tim).
+  // Pemilik: semua menu kasir + pengelola stok + rekomendasi restock; analisis penjualan ada di Dashboard (revisi tim).
   pemilik: [
     ["/dashboard", "Dashboard", "dash"],
     ["/restock", "Rekomendasi restock", "trend"],

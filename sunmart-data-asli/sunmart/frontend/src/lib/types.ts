@@ -159,3 +159,22 @@ export interface AIPage extends Page<AIItem> {
   counts: Record<AIStatus, number>;
   sync: AISync;
 }
+
+/* Analisis penjualan pemilik (GET /reports/analytics) */
+export interface MonthRow {
+  month: string;
+  units: number;
+  transactions: number;
+  revenue: string;
+  products_sold: number;
+}
+export interface Analytics {
+  month: string | null;
+  months: MonthRow[];
+  current: MonthRow | null;
+  previous: MonthRow | null;
+  adjustments_in_month: number;
+  top_products: { product_id: number; sku: string; name: string; category: string; units: number; revenue: string }[];
+  top_adjusted: { product_id: number; sku: string; name: string; opname: number; goods_out: number; total: number }[];
+  adjusted_period: string;
+}
