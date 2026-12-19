@@ -201,6 +201,10 @@ def test_forecast_sync_then_sync(client: TestClient, tokens: H, make_product, ae
     assert fake_ae.calls[-1] == ("forecast_sync", {"as_of_date": "2026-12-19"})
     s = client.post("/api/restock/ai/sync", json={"offset": 0, "limit": 1000}, headers=tokens["pemilik"]).json()
     assert s["origin_date"] == "2026-12-19"  # forecast baru yang dipakai
-    today = client.post("/api/restock/ai/forecast", json={}, headers=tokens["pemilik"]).json()
-    assert len(today["as_of_date"]) == 10  # default: hari ini WIB
+    from datetime import timedelta
+
+    from app.routers.ml import _today_wib
+
+    default = client.post("/api/restock/ai/forecast", json={}, headers=tokens["pemilik"]).json()
+    assert default["as_of_date"] == (_today_wib() - timedelta(days=1)).isoformat()  # default: kemarin WIB
     assert client.post("/api/restock/ai/forecast", json={}, headers=tokens["kasir"]).status_code == 403

@@ -6,7 +6,7 @@
 - GET  /restock/ai/status   status sinkron terakhir.
 """
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query
@@ -50,7 +50,9 @@ class SyncOut(SyncStatus):
 
 
 class ForecastIn(BaseModel):
-    as_of_date: date | None = Field(None, description="Tanggal acuan forecast. Kosong = hari ini (WIB).")
+    as_of_date: date | None = Field(
+        None, description="Data penjualan dipakai sampai tanggal ini. Kosong = kemarin (WIB), "
+                          "karena transaksi hari ini belum lengkap.")
 
 
 class ForecastOut(BaseModel):
@@ -123,7 +125,8 @@ def ai_sync(body: SyncIn, db: DB, _: HistoryViewer) -> SyncOut:
 def ai_forecast(body: ForecastIn, _: HistoryViewer) -> ForecastOut:
     """Langkah pertama tombol "Perbarui dari AI": AE mengambil data penjualan terbaru dari
     /api/ml/* lalu menghitung forecast. Setelah itu website menjalankan /restock/ai/sync."""
-    as_of = body.as_of_date or _today_wib()
+    # Usulan tim AE: pakai data sampai kemarin, karena transaksi hari ini masih berjalan.
+    as_of = body.as_of_date or (_today_wib() - timedelta(days=1))
     result, took = svc.run_forecast(as_of)
     return ForecastOut(as_of_date=as_of, seconds=round(took, 1), result=result)
 
