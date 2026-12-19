@@ -309,8 +309,9 @@ export function Kasir() {
           )}
         </div>
 
-        <div className="card" id="keranjang" ref={cartRef}>
-          <h2 style={{ fontSize: 18, marginBottom: 12 }}>Keranjang</h2>
+        <div className="card cart-panel" id="keranjang" ref={cartRef}>
+          <h2 style={{ fontSize: 18, marginBottom: 12 }}>Keranjang{count > 0 && <span className="sub" style={{ fontSize: 14, fontWeight: 500 }}> ({count} barang)</span>}</h2>
+          <div className="cart-items">
           {lines.length ? lines.map(({ p, qty }) => (
             <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 0", borderTop: "1px solid var(--bd)" }}>
               <div style={{ flex: 1 }}>
@@ -324,6 +325,7 @@ export function Kasir() {
                 disabled={pay.isPending} onClick={() => change(p, 1)}>+</button>
             </div>
           )) : <div className="sub" style={{ padding: "12px 0" }}>Keranjang masih kosong.</div>}
+          </div>
           <div style={{ background: "var(--gb)", color: "var(--gf)", borderRadius: 12, padding: 16, display: "flex", justifyContent: "space-between", alignItems: "baseline", margin: "14px 0" }}>
             <span>Total</span>
             <b className="mono" style={{ fontSize: 24 }}>{rp(total)}</b>

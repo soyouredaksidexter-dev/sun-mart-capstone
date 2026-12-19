@@ -91,7 +91,14 @@ td { padding: 12px 14px; border-top: 1px solid var(--bd); vertical-align: middle
 .toast.err { background: #991B1B; }
 .err-box { background: var(--rb); color: var(--rf); border-radius: 10px; padding: 10px 14px; }
 
+/* Keranjang kasir tetap terlihat saat daftar produk digulir; daftar isinya bergulir sendiri bila panjang,
+   sehingga Total dan tombol bayar selalu tampil. */
+.cart-panel { position: sticky; top: 24px; max-height: calc(100vh - 48px); display: flex; flex-direction: column; overflow: hidden; }
+.cart-items { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin-right: -8px; padding-right: 8px; }
+
 @media (max-width: 860px) {
+  .cart-panel { position: static; max-height: none; overflow: visible; }
+  .cart-items { overflow: visible; margin-right: 0; padding-right: 0; }
   .pos { grid-template-columns: 1fr !important; }
   .app, .login { grid-template-columns: 1fr; }
   /* Mobile: bar atas tetap di atas layar; menu dibuka lewat tombol */
